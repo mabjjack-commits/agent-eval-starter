@@ -34,7 +34,7 @@ The unassigned ticket needs no evidence and expects `NONE`. That explains the on
 
 ## Can I upgrade the seven tools together?
 
-**The proposed set is blocked.** A passing tutorial covers the default locks only. In this comparison the Paired CLI still gives the same 45-pair result and the same decision in both directions. Its `tool_version` changed from `0.2.0` to `0.3.0`. The existing [consumer](paired_demo.py) explicitly requires `0.2.0`, so the paired exercise cannot finish. Keep the defaults for historical replay.
+**The original consumer blocks this upgrade.** A passing tutorial covers the default locks only. In this comparison the Paired CLI still gives the same 45-pair result and the same decision in both directions. Its `tool_version` changed from `0.2.0` to `0.3.0`. The existing [consumer](paired_demo.py) explicitly requires `0.2.0`, so the paired exercise cannot finish. Keep the defaults for historical replay.
 
 Inspect [the proposed pins](candidate.lock.json), [MIT notices](THIRD_PARTY.md) and [checker](upgrade_check.py) first. Use a trusted, writable checkout with unchanged synthetic fixtures. Only the first command uses the network. Run each check separately if your shell stops on errors.
 
@@ -61,6 +61,22 @@ Each offline check revalidates and stages only locked files in a disposable dire
 - Exit **0** requires matching tested contracts and decisions. Exit **1** blocks an incompatible proposal, including the current one. Exit **2** means invalid usage or untested evidence, such as a missing cache, digest mismatch, timeout or failed baseline. A failed preflight leaves all tools untested. Fetch success only verifies files.
 - `starter-upgrade/v1` JSON includes full commits, source inventory digests, license hashes, per-case exits, selected schema and result fields, and the first difference in probe order. Arrays, objects and exercise decisions are compared by SHA-256 of sorted compact JSON. Unused fields, presentation, other subcommands, arbitrary combinations and real model behavior are outside this check.
 - Run `python3 -m unittest discover -s tests -p test_upgrade.py -v` after the dedicated fetch. The [manual workflow](.github/workflows/upgrade-check.yml) propagates the gate exit, so this candidate fails that workflow even when the checker tests pass. Normal CI does not download the proposal. Future proposals need a reviewed lock and digest change, new expectations and a fresh comparison. Never change historical manifests to bypass version checks.
+
+### Migrate just the paired consumer
+
+After the dedicated fetch above, run the [isolated migration](paired_migration.py) on the same 15 session groups, 45 binary pairs and fixed seed. It accepts only the candidate lock's Paired `d4932fd` (0.3.0) with integer `schema_version = 1`, using `7396a1c` (0.2.0) as the reference. Both use the isolated cache. No default installation is needed.
+
+```sh
+mkdir -p .work
+(set -C; python3 paired_migration.py run > .work/migration.json) &&
+  python3 paired_migration.py verify .work/migration.json
+```
+
+Choose a new filename. The shell's `set -C` prevents redirection from overwriting an existing report. If a failure leaves an empty file, use a fresh name. The command streams a new report to stdout and leaves previous runs alone.
+
+- Expect **1** in `legacy.exit` and **0** in `adapted.exit`. The legacy check still rejects the upgrade. The adapter reruns that matrix in a temporary directory, requires all other evidence to match, and consumes the actual 0.3.0 report. It preserves the original version and checks both directions for process exits, complete fields, nested types, paired statistics, grouped intervals, gates and warnings. Per-probe and strict sharing checks run again on the same inputs.
+- `adapted.paired.forward` gives a pass-rate change of +10/45. Reversing the inputs gives −10/45 and must fail the gate. Look for **1** in `adapted.probe_exits["paired-eval-stats/reversed"]`. Success covers only these synthetic exercises. Changing default pins remains a separate maintainer decision.
+- The `starter-paired-migration/v1` report records the interpreter version, source and lock SHA-256 hashes, both sets of full commits and both decisions. Use `verify` in the same environment to recompute and compare exact bytes. It has its own format outside `starter.py replay`. Exit **1** indicates incompatibility and **2** means invalid arguments or unverifiable cache, environment or evidence. The report is unsigned and cannot authenticate the operator. The manual upgrade workflow still checks the unadapted combination.
 
 ## Decide whether a set of runs can pass together
 
