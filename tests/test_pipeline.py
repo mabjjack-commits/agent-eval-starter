@@ -188,5 +188,269 @@ class Pipeline(unittest.TestCase):
         self.pipeline(code=3)
 
 
+    def test_feedback_and_canonical_packet(self):
+        self.pipeline("--trajectory")
+        requests = lines(self.private / "latest-requests.jsonl")
+        replies = lines(self.private / "latest.jsonl")
+        self.assertEqual([r["turn"] for r in requests], list(range(1, 9)))
+        for req, reply in zip(requests, replies):
+            self.assertEqual(set(req), {"turn", "protocol", "session", "question", "messages",
+                                        "request_id"})
+            self.assertEqual(req["request_id"], reply["request_id"])
+            self.assertLessEqual(len(req["messages"]), 2)
+        self.assertEqual(requests[2]["messages"][-1]["id"], "turn-1-a")
+        self.assertEqual(requests[2]["messages"][-1]["text"], replies[0]["answer"])
+        self.assertEqual(requests[4]["messages"][-1]["id"], "turn-2-a")
+        self.assertEqual(replies[5]["answer"], "AMBER-2")
+        self.assertEqual(replies[6]["retrieved"], ["turn-6-a"])
+        self.assertEqual(replies[7]["retrieved"], ["move-a"])
+        self.assertNotIn("turn-6-a", [m["id"] for m in requests[6]["messages"]])
+        self.assertTrue((self.private / "evidence.html").is_file())
+        self.assertEqual(load(self.private / "check.json")["result"], "conforms")
+        self.assertGreater(load(self.private / "projection.json")["counts"]["omitted_field"], 0)
+        metrics = self.review / "traces.jsonl"
+        packet = lines(metrics)
+        self.assertEqual(len(packet), 16)
+        reports = [load(self.private / f"{name}.json") for name in ("recent", "latest")]
+        for i, event in enumerate(packet):
+            score = reports[i // 8]["results"][i % 8]
+            expected = [{"status": "ok" if score[m]["status"] == "pass" else "error"}
+                        for m in ("history", "retrieval", "available", "answer")]
+            self.assertEqual(event, {"step": i % 8 + 1, "events": expected})
+        bundle = "".join(f.read_text(encoding="utf-8") for f in self.review.iterdir())
+        for raw in ("AMBER-2", "wheel-17", "turn-6-a", "DEMO-DISPATCH-", "rider@",
+                    "SYNTHETIC-ONLY", "repaired lamp", "request_id", "echo-wheel"):
+            self.assertNotIn(raw, bundle)
+        self.assertIn("Byte-identical", self.cli("replay", self.output))
+        # Even a value-equivalent pretty-printed export fails canonical checking.
+        original = metrics.read_bytes()
+        metrics.write_bytes(original.replace(b'":', b'": ', 1))
+        self.assertIn("TraceSafe", self.cli("replay", self.output, code=4))
+        metrics.write_bytes(original.replace(b'"step":1', b'"step":1,"note":"CANARY"', 1))
+        self.assertNotIn("CANARY", self.cli("replay", self.output, code=4))
+        # A different but schema-valid value is caught by manifest verification.
+        metrics.write_bytes(original.replace(b'"ok"', b'"error"', 1))
+        self.cli("replay", self.output, code=2)
+
+    def test_score_gain_cannot_hide_a_correction_regression(self):
+        self.pipeline("--trajectory", "--candidate", "stale", code=1)
+        score = load(self.private / "stale.json")
+        self.assertEqual(score["summary"]["answer"]["pass"], 7)
+        self.assertEqual(load(self.private / "recent.json")["summary"]["answer"]["pass"], 6)
+        self.assertEqual(load(self.private / "comparison.json")["regressions"], 1)
+        self.assertEqual(score["results"][3]["retrieval"]["blocked"], ["turn-3-a"])
+        self.assertEqual(score["results"][3]["answer"]["status"], "fail")
+        self.assertEqual(score["results"][5]["answer"]["status"], "pass")
+        baseline = lines(self.private / "recent-requests.jsonl")
+        bad = lines(self.private / "stale-requests.jsonl")
+        self.assertEqual(baseline[4], bad[4])  # Other ticket stays isolated.
+        self.assertNotEqual(baseline[5]["request_id"], bad[5]["request_id"])
+        self.assertEqual(bad[5]["messages"][-1]["text"], "JADE-8")
+        self.assertIn("reply 4", (self.private / "report.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.private / "trace.jsonl").exists())
+        self.assertIn("Byte-identical", self.cli("replay", self.output, code=1))
+
+    def test_invalid_trajectory_copy_rejected(self):
+        data = load(self.app / "fixtures/handoff.json")
+        echo = next(q for q in data if q.get("probe") == "echo-wheel")
+        echo.update(copy="turn-2-a", required=["turn-2-a"])
+        path = self.work / "foreign.json"
+        path.write_text(json.dumps(data))
+        self.pipeline("--trajectory", "--suite", path, code=2)
+        self.assertFalse((self.private / "recent-requests.jsonl").exists())
+        self.cli("run", "--trajectory", "--window", "321", "--out", self.work / "big", code=2)
+
+    def test_no_hidden_memory_with_zero_window(self):
+        self.pipeline("--trajectory", "--window", "0", code=1)
+        self.assertTrue(all(not r["messages"] for r in lines(self.private / "latest-requests.jsonl")))
+        self.assertEqual(lines(self.private / "latest.jsonl")[0]["answer"], "NONE")
+        self.assertIn("retrieval", load(self.private / "gate.json")["failed_metrics"])
+
+    def test_repair_proposes_and_stops(self):
+        train = self.app / "fixtures/leaky.jsonl"
+        original = train.read_bytes()
+        log = self.pipeline("--trajectory", "--propose-repair", "--train", train, code=1)
+        self.assertIn("train -> test", log)
+        self.assertEqual(train.read_bytes(), original)
+        proposal = self.private / "proposal"
+        plan = load(proposal / "repair.json")
+        check = load(proposal / "audit.json")
+        self.assertEqual(plan["before"], load(self.private / "audit.json"))
+        self.assertEqual(plan["after"], check)
+        self.assertTrue(check["passed"])
+        self.assertEqual(plan["from_train"], 1)
+        self.assertFalse(load(proposal / "status.json")["scored"])
+        self.assertTrue(plan["policy"]["lock_near"])
+        before = lines(self.private / "splits.jsonl")
+        after = lines(proposal / "candidate.jsonl")
+        self.assertEqual(next(r["split"] for r in before if r["id"] == "old-ticket"), "train")
+        self.assertEqual(next(r["split"] for r in after if r["id"] == "old-ticket"), "test")
+        self.assertFalse((self.private / "recent.json").exists())
+        self.assertIn("Byte-identical", self.cli("replay", self.output, code=1))
+        # The split proposal is neither a training file nor an executable suite.
+        self.cli("run", "--train", proposal / "candidate.jsonl", "--out", self.work / "bad", code=2)
+
+    def test_repair_with_indivisible_group_has_no_candidate(self):
+        suite = self.edit_suite(lambda data: data.__delitem__(slice(3, None)))
+        train = self.work / "one.jsonl"
+        train.write_text('{"id":"old","text":"unrelated","group":"wheel-17"}\n')
+        self.pipeline("--propose-repair", "--train", train, "--suite", suite, code=1)
+        proposal = self.private / "proposal"
+        self.assertFalse(load(proposal / "status.json")["created"])
+        self.assertFalse((proposal / "candidate.jsonl").exists())
+        self.assertFalse((self.private / "requests.jsonl").exists())
+
+    def test_check_is_independent_of_export_and_scores(self):
+        from locked_tools import Tools
+        from pipeline import execute
+
+        class Altered(Tools):
+            def call(self, tool, *args, **kwargs):
+                output = super().call(tool, *args, **kwargs)
+                if "--strict" in args:
+                    path = args[-1]
+                    path.write_bytes(path.read_bytes().replace(b'"ok"', b'"error"', 1))
+                return output
+
+        settings = dict(candidate="latest", window=2, trajectory=False, propose_repair=False,
+                        strict_share=True)
+        inputs = [self.app / "fixtures" / name for name in ("train.jsonl", "repair.json", "redact.json")]
+        code, msg = execute(Altered(self.work / "tools"), self.output, inputs, settings)
+        self.assertEqual(code, 4)
+        self.assertIn("differ from the scores", msg)
+        self.assertEqual(load(self.private / "check.json")["result"], "conforms")
+        self.assertFalse(self.review.exists())
+
+    def test_strict_share_with_independent_questions(self):
+        self.pipeline("--strict-share")
+        manifest = load(self.output / "manifest.json")
+        self.assertFalse(manifest["config"]["trajectory"])
+        self.assertEqual(manifest["stages"]["audit"]["findings"], 0)
+        self.assertEqual(manifest["stages"]["check"]["result"], "conforms")
+        self.assertEqual(manifest["stages"]["scoring"]["probes"], 7)
+        self.assertIsNone(manifest["stages"]["proposal"])
+        self.assertEqual(len(lines(self.review / "traces.jsonl")), 14)
+        self.assertEqual(load(self.review / "summary.json")["trace_format"], "metrics-v1")
+        self.assertIn("Byte-identical", self.cli("replay", self.output))
+        (self.review / "traces.jsonl").write_text("broken")
+        self.cli("replay", self.output, code=4)
+
+    def test_lock_rejects_duplicate_commits(self):
+        lock = self.app / "tools.lock.json"
+        lock.write_text(lock.read_text().replace('"commit":', '"commit": "' + "1" * 40
+                                                + '", "commit":', 1))
+        self.pipeline(code=3)
+        self.assertFalse(self.output.exists())
+
+
+    def test_real_unreadable_directory_cannot_pass_replay(self):
+        self.pipeline()
+        extra = self.review / "extra"
+        extra.mkdir()
+        (extra / "hidden").write_text("synthetic")
+        try:
+            extra.chmod(0)
+            try:
+                list(extra.iterdir())
+            except PermissionError:
+                log = self.cli("replay", self.output, code=2)
+                self.assertNotIn("Byte-identical", log)
+            else:
+                self.skipTest("Directory is still readable by this account. See injected failure test.")
+        finally:
+            extra.chmod(0o700)
+
+    def test_scan_error_propagates_even_for_privileged_accounts(self):
+        import os
+        from unittest.mock import patch
+        from pipeline import inventory
+
+        self.review.mkdir(parents=True)
+        (self.review / "hidden").write_text("synthetic")
+        scan = os.scandir
+
+        def denied(path):
+            if Path(path) == self.review:
+                raise PermissionError("synthetic failure")
+            return scan(path)
+
+        with patch("pipeline.os.scandir", side_effect=denied):
+            with self.assertRaises(PermissionError):
+                inventory(self.output)
+
+    def test_replay_rejects_empty_directories_and_links(self):
+        self.pipeline("--strict-share")
+        extra = self.review / "empty"
+        extra.mkdir()
+        self.cli("replay", self.output, code=2)
+        extra.rmdir()
+        (self.review / "pointer").symlink_to(self.private, target_is_directory=True)
+        self.cli("replay", self.output, code=2)
+
+    def test_training_encoding_is_not_guessed(self):
+        row = '{"id":"old","group":"other","text":"synthetic"}'
+        train = self.work / "train.jsonl"
+        for encoding in ("utf-16", "utf-16-le", "utf-32", "utf-8-sig"):
+            with self.subTest(encoding=encoding):
+                train.write_bytes(row.encode(encoding))
+                target = self.work / encoding
+                self.cli("run", "--train", train, "--out", target, code=2)
+                self.assertFalse((target / "review").exists())
+                self.assertFalse((target / "private/audit.json").exists())
+
+    def test_training_schema_is_enforced_before_projection(self):
+        row = {"id": "old", "group": "other", "text": "demo"}
+        train = self.work / "bad.jsonl"
+        for i, value in enumerate([[], dict(row, group=1), dict(row, text="   "),
+                                   dict(row, split="test"), dict(row, id=None)]):
+            with self.subTest(index=i):
+                train.write_text(json.dumps(value))
+                target = self.work / str(i)
+                self.cli("run", "--train", train, "--out", target, "--trajectory", code=2)
+                self.assertFalse((target / "private/splits.jsonl").exists())
+
+    def test_suite_and_rules_require_utf8_even_on_failed_audit(self):
+        for name, flag in (("repair.json", "--suite"), ("redact.json", "--rules")):
+            path = self.work / name
+            path.write_bytes((self.app / "fixtures" / name).read_text(encoding="utf-8").encode("utf-16"))
+            target = self.work / (name + "-out")
+            self.cli("run", flag, path, "--out", target, "--train", self.app / "fixtures/leaky.jsonl",
+                     "--propose-repair", code=2)
+            self.assertFalse((target / "private/proposal").exists())
+
+    def test_kelvin_sign_not_accepted_as_ascii_in_either_mode(self):
+        data = load(self.app / "fixtures/repair.json")[:3]
+        data[1]["text"] = "Pickup locker = \u212a-7"
+        data[2]["answers"] = ["K-7"]
+        path = self.work / "kelvin.json"
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        for mode in ([], ["--trajectory"]):
+            target = self.work / ("feedback" if mode else "independent")
+            self.cli("run", "--suite", path, "--out", target, *mode, code=1)
+            self.assertFalse((target / "review").exists())
+            self.assertEqual(lines(target / "private/latest.jsonl")[0]["answer"], "NONE")
+            self.assertIn("answer", load(target / "private/gate.json")["failed_metrics"])
+
+    def test_ascii_case_matching_preserves_unicode_dialogue_and_utf8_training(self):
+        data = load(self.app / "fixtures/repair.json")[:3]
+        data[0]["text"] = "取车柜在入口左侧。"
+        data[1]["text"] = "PICKUP LOCKER = k-7"
+        data[2]["answers"] = ["K-7"]
+        suite = self.work / "control.json"
+        suite.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        train = self.work / "utf8.jsonl"
+        row = {"id": "utf8", "group": "shop", "text": "能修灯吗？\u2028谢谢"}
+        train.write_bytes((json.dumps(row, ensure_ascii=False) + "\r\n").encode("utf-8"))
+        self.pipeline("--train", train, "--suite", suite)
+        self.assertEqual(lines(self.private / "latest.jsonl")[0]["answer"], "k-7")
+
+    def test_fact_parser_rejects_unicode_case_equivalents(self):
+        from adapter import FACT
+        for char in "\u212a\u017f\u0130\u0131":
+            self.assertIsNone(FACT.fullmatch(f"Pickup locker = {char}-7"))
+        self.assertIsNone(FACT.fullmatch("Pic\u212aup locker = K-7"))
+        self.assertTrue(FACT.fullmatch("Pickup locker = b-9"))
+
+
 if __name__ == "__main__":
     unittest.main()
