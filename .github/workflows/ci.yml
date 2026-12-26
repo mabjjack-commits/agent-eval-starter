@@ -23,5 +23,9 @@ jobs:
         run: |
           python3 starter.py run --out runs/ci
           python3 starter.py replay runs/ci
+      - name: Verify session feedback and canonical review metrics
+        run: |
+          python3 starter.py run --trajectory --out runs/feedback
+          python3 starter.py replay runs/feedback
       - name: Test positive and negative paths
         run: python3 -m unittest discover -s tests -v
