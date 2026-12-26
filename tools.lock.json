@@ -1,0 +1,29 @@
+{
+  "context-replay-lab": {
+    "commit": "0c28fbbc415059a2df273f2f2790b7df2cb16e55",
+    "files": {
+      "LICENSE": "9a197a0da17b6f2348ab9f2bdd381a63e32347aa4dba805cf92192c3006393d1",
+      "context_replay_lab/__init__.py": "f938e7dad07e755e50807bbc0588978bb2f890f021161d19cc39113801df2938",
+      "context_replay_lab/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+      "context_replay_lab/cli.py": "b0b760dffe8425f323b6b4c0ba5c83b320bcecc0285d03bb6d931a3576788500",
+      "context_replay_lab/engine.py": "5655fe18d4c45b20338478aefe162c071cf60046ae1b6b3c789a9d51bae8cc4a",
+      "context_replay_lab/protocol.py": "a916b48d55485a33158c717190b7d377f4c5d2bdf5cc6fbcee72216370c93ad9",
+      "context_replay_lab/report.py": "8990d155cc8887a900549cbc1c515361d3877b548f84561e596df3e4772247b5",
+      "context_replay_lab/scenarios.py": "22fb61d7e9eb230b4ed8b98429022146fcc5b3120360192f3c157ead78b28154"
+    }
+  },
+  "evalsplit-guard": {
+    "commit": "70492620c1e3fb561ab83306f4631128ff7de40b",
+    "files": {
+      "LICENSE": "4bd175eeb6071daa6f8ae53a9930f2c9c881ed13c3e1a2137ca4c11cbd030322",
+      "evalsplit_guard.py": "72a7537604616f90e3044c46a36c5d77a9002703491481925db45d3256f63d60"
+    }
+  },
+  "trace-safe-cli": {
+    "commit": "5dbef63436e85378302c10f878cdc0f83102c218",
+    "files": {
+      "LICENSE": "a8dfde039c707e2eb173c29c423a49fadcf809d994560ec6ae26b25758dc8394",
+      "tracesafe.py": "cf54c97b3b00ebca723e2c82c12dd5df2f7465f990ef3261fb92e8108c349b83"
+    }
+  }
+}

@@ -1,0 +1,117 @@
+"""Build a human review packet using only generated ordinals, states and counts."""
+
+from html import escape
+import json
+
+from locked_tools import TRACE
+
+METRICS = ("history", "retrieval", "available", "answer")
+PROTECTED = (
+    "messages", "prompt", "email", "authorization", "session", "observation", "dispatch_note",
+)
+
+
+class ReviewError(Exception):
+    pass
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, indent=2) + "\n"
+
+
+def jsonl(rows):
+    return "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows)
+
+
+def records(requests, runs):
+    """Construct the raw trace and a separate exact allowlist for each record."""
+    for policy, observations, report in runs:
+        for i, (req, obs, result) in enumerate(zip(requests, observations, report["results"]), 1):
+            states = {key: result[key]["status"] for key in METRICS}
+            public = {"case": i, "policy": policy, **states}
+            raw = dict(public, session=req["session"], messages=req["messages"],
+                       prompt=req["question"], observation=obs, email="rider@example.invalid",
+                       authorization="Bearer SYNTHETIC-ONLY", dispatch_note=f"DEMO-DISPATCH-{i}")
+            yield raw, {**public, **dict.fromkeys(PROTECTED, "[MASKED]")}
+
+
+def screen(tools, private, requests, runs):
+    raw, expected = zip(*records(requests, runs))
+    source = private / "trace.jsonl"
+    masked = private / "masked.jsonl"
+    source.write_text(jsonl(raw), encoding="ascii")
+    args = (TRACE, source, "--rules", private / "rules.json")
+    try:
+        preview = json.loads(tools.call(*args, "--dry-run"))
+        actual = json.loads(tools.call(*args, "--out", masked))
+        (private / "redaction.json").write_text(encode(actual), encoding="ascii")
+        clean = [json.loads(line) for line in masked.read_bytes().splitlines()]
+        if (preview != actual or actual["records"] != len(expected)
+                or encode(clean) != encode(expected)):
+            raise ReviewError("Trace differs from the strict mask policy.")
+        return clean, actual
+    except ValueError as exc:
+        raise ReviewError("TraceSafe could not apply the rules. Check paths and limits.") from exc
+
+
+def summary(audit, runs, diff, redaction, window):
+    return {
+        "scope": "Synthetic bike repair exercise. Deterministic rules. No model.",
+        "window": window,
+        "split": {"rows": audit["splits"], "findings": audit["findings"]},
+        "policies": {policy: report["summary"] for policy, _, report in runs},
+        "changed_cells": len(diff["changes"]),
+        "regressions": diff["regressions"],
+        "redaction": {"records": redaction["records"], "counts": redaction["counts"]},
+    }
+
+
+def page(stats, traces):
+    before, after = stats["policies"]
+    count = len(traces) // 2
+    pairs = list(zip(traces[:count], traces[count:]))
+    headings, totals, rows = [], [], []
+    for metric in METRICS:
+        headings.append(f'<th scope="col">{metric.title()}</th>')
+        a, b = (p[metric]["pass"] for p in stats["policies"].values())
+        totals.append(f"<td>{a} → {b} / {count}</td>")
+    for left, right in pairs:
+        cells = []
+        for key in METRICS:
+            start, end = left[key], right[key]
+            label = f"{start} → {end}" if start != end else end
+            cells.append(f'<td class="{escape(end)}">{escape(label)}</td>')
+        rows.append(f'<tr><th scope="row">#{left["case"]:02d}</th>{"".join(cells)}</tr>')
+    masks = stats["redaction"]
+    return f"""<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Bike repair · Agent Eval Starter</title>
+<style>
+body{{margin:0 auto;padding:6vw 5vw;max-width:58rem;font:17px/1.55 system-ui;
+background:#fbfaf6;color:#172c32}}h1{{font-size:clamp(2rem,5vw,3.4rem);line-height:1.1;margin:.4em 0}}
+header,footer{{border-top:3px solid #183c43;padding-top:1rem}}small{{font-weight:bold;letter-spacing:.1em}}
+section{{overflow-x:auto;margin:2rem 0}}table{{border-collapse:collapse;width:100%;text-align:left;
+white-space:nowrap;font-variant-numeric:tabular-nums}}td,th{{padding:.7rem;border-bottom:1px solid #ccd4d0}}
+thead{{background:#183c43;color:white}}tfoot{{background:#e5eee9;font-weight:bold}}
+.pass{{color:#14644a}}.fail{{color:#963c16;background:#fff0dc}}p{{max-width:48rem}}
+</style>
+<header><small>AGENT EVAL STARTER &nbsp; / &nbsp; SYNTHETIC REPLAY</small>
+<h1>After-hours bike pickup</h1>
+<p>{count} questions · {stats['split']['findings']} split findings ·
+{stats['changed_cells']} changed cells · {stats['regressions']} regressions</p></header>
+<main><h2>{escape(before)} → {escape(after)}</h2>
+<p>Recent window · {stats['window']} messages per ticket</p>
+<p>Each row follows the original question order. A single state means both policies agree.
+The last row counts passes before and after. No model was run.</p>
+<section><table><thead><tr><th scope="col">Case</th>{''.join(headings)}</tr></thead>
+<tbody>{''.join(rows)}</tbody><tfoot><tr><th scope="row">Passed</th>{''.join(totals)}</tr></tfoot></table></section>
+<p><b>History</b> checks the recent window alone. <b>Retrieval</b> checks required and
+disallowed hits. <b>Available</b> checks combined coverage and session isolation.
+<b>Answer</b> compares the final string. An empty evidence requirement can pass without a hit.</p>
+<p lang="zh-CN">每行对应一道合成题，依次核对近期历史、检索、合并证据和答案。单一状态代表两版一致。
+历史窗口漏掉早期消息时，检索仍可补齐证据。结果仅用于验证规则和流水线。</p></main>
+<footer>{masks['records']} trace records · {sum(masks['counts'].values())} masked values.
+Review all three files before sharing. Keep the private directory local.</footer></html>
+"""
