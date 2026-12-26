@@ -1,6 +1,7 @@
 """Local synthetic regression pipeline for after-hours bike repairs."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -8,14 +9,22 @@ import sys
 import tempfile
 
 from locked_tools import DependencyError, ROOT, Tools, fetch
-from pipeline import CANDIDATES, InputError, execute, replay
+from pipeline import CANDIDATES, InputError, execute, read, replay, unique
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    install = commands.add_parser("fetch", help="download and verify pinned sources once")
+    install = commands.add_parser("fetch", allow_abbrev=False, help="download and verify pinned sources once")
     install.add_argument("--paired", action="store_true", help="include grouped comparison tools")
+    install.add_argument("--stateful", action="store_true",
+                         help="fetch only the two stock tools, or all tools with --paired")
+    episode = commands.add_parser("stateful", allow_abbrev=False,
+                                help="verify one built-in stock transfer and its tool contract")
+    episode.add_argument("--out", type=Path, required=True, help="new private output directory")
+    episode.add_argument("--case", action="append",
+                       choices=("careful", "resend", "impatient", "reissue", "blind", "silent",
+                                "bad-args", "bad-output", "forged"))
     run = commands.add_parser("run", help="audit, score, compare and screen offline")
     run.add_argument("--out", type=Path, required=True, help="new output directory")
     run.add_argument("--train", type=Path, default=ROOT / "fixtures/train.jsonl")
@@ -35,14 +44,34 @@ def main():
     check = commands.add_parser("replay", help="verify and rerun an existing local manifest")
     check.add_argument("directory", type=Path)
     args = parser.parse_args()
+    if args.action == "stateful":
+        if args.case and len(args.case) > 1:
+            episode.error("Use exactly one case per run.")
+        args.case = args.case[0] if args.case else "careful"
     os.umask(0o077)
     try:
         if args.action == "fetch":
-            fetch(args.paired)
+            fetch(args.paired, args.stateful)
             return 0
         with tempfile.TemporaryDirectory() as temp:
-            tools = Tools(Path(temp))
-            if args.action == "run":
+            stock = args.action == "stateful"
+            if args.action == "replay":
+                directory = args.directory.absolute()
+                if directory.is_symlink():
+                    raise ValueError
+                manifest = json.loads(read(directory / "manifest.json").decode("utf-8"),
+                                      object_pairs_hook=unique)
+                if not isinstance(manifest, dict) or manifest.get("schema") not in (2, "stock/v1"):
+                    raise InputError("Use the matching starter release to replay this manifest.")
+                stock = manifest["schema"] == "stock/v1"
+            tools = Tools(Path(temp), stateful=stock)
+            if stock:
+                from stock_demo import run_stock, replay_stock
+                if args.action == "stateful":
+                    code, msg = run_stock(tools, args.out.absolute(), args.case)
+                else:
+                    code, msg = replay_stock(tools, directory)
+            elif args.action == "run":
                 fixture = "handoff.json" if args.trajectory else "repair.json"
                 suite = args.suite or ROOT / "fixtures" / fixture
                 config = {"candidate": args.candidate, "window": args.window,

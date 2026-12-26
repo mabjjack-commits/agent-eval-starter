@@ -1,0 +1,31 @@
+{
+  "stateful-agent-lab": {
+    "commit": "6cc644d3b98a7830b00fa31e53e0cbf0d183e7e7",
+    "files": {
+      "LICENSE": "a2b5d22b4efc41098aa53b8702928cb8b2bcb4aaa1ccd7303b9a87d5041298e9",
+      "stateful_agent_lab/__init__.py": "1d9033d61ba547a243e29069be8c63709cd30170cc336289ce3d766f593db5dc",
+      "stateful_agent_lab/__main__.py": "85885e648738d08460eb27487e085b2198edaa99d9d7f8320779a3a439fe07c0",
+      "stateful_agent_lab/domains.py": "b6cc7eeb20fe6074ebdb2e3b04d9dd38cef95a3df7eb26685a1c5ffe9cdeed6e",
+      "stateful_agent_lab/engine.py": "be3afa41cb1a00bf2d139b943399ba0ef90157c06e8cb471eda30074a2805a62",
+      "stateful_agent_lab/evaluation.py": "a6ac1c8f5a7f889d61c80d60caa375f9d6ff4d85cf858bc8b7a2a66b126696e7",
+      "stateful_agent_lab/players.py": "35bf256f4bb9c15349ff94451cd9969dd437dd3a9f76b40d28b945e64f316daf",
+      "stateful_agent_lab/wire.py": "87c389f21e0fd895b70095b50120dea2ab5d127ecaba8daaedc5da36db9bc82a"
+    }
+  },
+  "tool-contract-lab": {
+    "commit": "ce095d6ad2f98c3fb317d6bf49816925818104ab",
+    "files": {
+      "LICENSE": "eaf89ee21c9c3670a308d04a6181ca33570b5a7af278da9670a1cf8946eb04bb",
+      "tool_contract_lab/__init__.py": "43f9d64226fe42b8fb7e063b0e6e85228104267179eab2c51300879aa3b08cbf",
+      "tool_contract_lab/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+      "tool_contract_lab/cli.py": "75e884b39c1ce2c8d4a4bc306e40fad202a171fdadd1e75bc1482853ec45be93",
+      "tool_contract_lab/compare.py": "69f1c92aad97f38a2da00d33044e07e2a487707c2693d8d9b13a854fdd588d38",
+      "tool_contract_lab/data.py": "64571cce65976998f2b70518d0e5f62a522998f8f7446db1d2e1f16dffb83150",
+      "tool_contract_lab/importer.py": "87b331269365e4414448132cdb6bbcb3baf22b8a4b3439dcd889c1fc1b223148",
+      "tool_contract_lab/probe.py": "ab69a5c45744735b4a2b7e5090b1bf5f69250095b38dbc8867a1e71bea280441",
+      "tool_contract_lab/report.py": "88d815efa668ff76c0f3bb3e413833ddfabc5fa8d51a621c7a8b8552d79e11bc",
+      "tool_contract_lab/schema.py": "68ebe59f8b2c9cca1741437027e683b3c6f36595d26a50d9746eab789ec7f55b",
+      "tool_contract_lab/validate.py": "5531998e8fc35dfb8d65f65b7864f52424d4df33bb1e9afeafa6daadca9fef7b"
+    }
+  }
+}
