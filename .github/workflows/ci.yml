@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch and verify pinned sources
-        run: python3 starter.py fetch
+        run: python3 starter.py fetch --paired
       - name: Run synthetic exercise and verify its manifest
         run: |
           python3 starter.py run --out runs/ci
@@ -27,5 +27,9 @@ jobs:
         run: |
           python3 starter.py run --trajectory --out runs/feedback
           python3 starter.py replay runs/feedback
+      - name: Verify grouped paired answers
+        run: |
+          python3 starter.py run --paired --out runs/paired
+          python3 starter.py replay runs/paired
       - name: Test positive and negative paths
         run: python3 -m unittest discover -s tests -v
