@@ -47,5 +47,17 @@ jobs:
           status=0
           python3 starter.py replay runs/double || status=$?
           test "$status" -eq 1
+      - name: Distinguish agreement from correctness
+        run: |
+          test ! -e .judge-tools
+          python3 starter.py fetch --judges
+          python3 starter.py judges --out runs/judges
+          python3 starter.py replay runs/judges
+          status=0
+          python3 starter.py judges --case all --out runs/panels || status=$?
+          test "$status" -eq 1
+          status=0
+          python3 starter.py replay runs/panels || status=$?
+          test "$status" -eq 1
       - name: Test positive and negative paths
         run: python3 -m unittest discover -s tests -v
