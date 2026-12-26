@@ -30,6 +30,36 @@ python3 starter.py replay runs/demo
 
 新工单尚未分配柜子时，期望答案是 `NONE`，所需证据为空，所以基线没有检索也能通过该题的检索检查。另有两题的历史窗口漏掉了消息，最新记录检索补回了证据。
 
+## 两位评审意见一致，为什么还会一起答错？
+
+修车车间只有在款项付清、套件装齐两个条件都满足时才发货。盖章可选。12 张固定合成订单各附一条建议，发货（`send`）或等待（`wait`）。两位脚本评审分别判断是否接受建议（`accept`）或要求修改（`revise`）。[练习程序](judge_demo.py)根据发货规则单独生成参考答案，评审看不到答案。
+
+```sh
+python3 starter.py fetch --judges
+python3 starter.py judges --out runs/check
+python3 starter.py replay runs/check
+python3 starter.py judges --case all --out runs/panels
+python3 starter.py replay runs/panels
+```
+
+第一条命令按[评审依赖锁](judges.lock.json)仅安装 [Judge Agreement Lab 0.1.0](https://github.com/mabjjack-commits/judge-agreement-lab/tree/e567153f60b81b80b5425d08b77b0dad20e23704)。离线时把 `.judge-tools/` 与项目一起复制。最后两条命令都**预期返回 1**，遇错即停的环境请分开执行。打开 `runs/panels/private/report.md` 看总表。也可将 `all` 换为下表一个案例，并另选全新输出目录。
+
+| 案例 | 共同评分题数 | 一致题数 / 共同题数 | Cohen κ | A 答对 / 已评 | B 答对 / 已评 | 退出码 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `calibrated`（默认） | 12/12 | 12/12 | 1 | 12/12 | 12/12 | 0 |
+| `shared` | 12/12 | 12/12 | 1 | 6/12 | 6/12 | 1 |
+| `split` | 12/12 | 8/12 | 0.4 | 10/12 | 10/12 | 1 |
+| `missing` | 8/12 | 8/8 | 1 | 8/9 | 8/9 | 1 |
+| `constant` | 12/12 | 12/12 | 无定义 | 6/12 | 6/12 | 1 |
+| `single` | 1/12 | 0/1 | 不报告 | 10/12 | 1/1 | 1 |
+
+- **共同错误也能得到满分一致率。** 前两组的一致性报告完全相同。`shared` 中两位评审都把满足任一条件当成可以发货，因此错了同样六题。每组必须两人全部评分，且每题都符合合成参考答案才能过关。只要一组失败，总检查就失败。一致率和 κ 都不参与放行。
+- **相同准确率可能对应不同错误。** 在 `split` 中，A 强求盖章，误拒两条正确建议。B 放过所有等待建议，误收两条错误建议。混淆矩阵为 `[[4,0],[4,4]]`，A 为行，B 为列，顺序均为接受、修改。
+- **漏评会改变比较范围。** 在 `missing` 中，四道有分歧的题都至少缺一份评分。上游只能看到十题，剔除两道单人评分题，另有两题无人评分，只有完整清单能发现。每人实际漏评三题。两人在共同评分集都答对 8/8，按各自已评题目计算则都是 8/9。缺评单独计入覆盖检查。
+- **无法估计的 κ 保留为 null。** `constant` 中两人一律接受，按边际分布计算的期望一致率为 1。`single` 只有一题得到两份评分。六组重复使用同一批手工设计的订单，结果仅作描述，不能据此推断统计显著性或真实模型准确率。
+
+在 `private/` 下可对照 `tasks.json`、`oracle.json` 与各组的 `ratings.jsonl`、原始 CLI 报告 `agreement.json`。上游仅接收评分，按名义类别计算一致性，剔除评分不完整的题。程序独立核对覆盖计数、混淆矩阵、边际计数、原始一致率和 κ。`summary.json` 保留错题、漏评与两种准确率分母。此命令只接受内置案例，不生成分享目录。`judges/v1` 清单记录案例、判定、Python 版本、源码、依赖与产物哈希。复跑从代码重建输入。仅安装评审工具时可用 `python3 -m unittest discover -s tests -p test_judges.py -v` 验证。
+
 ## 库存真的只调拨了一次吗？
 
 流动修车车间需要四套刹车片。第一次调拨返回 `BUSY`，库存没变。第二次已经调拨成功，确认消息却在途中丢失，调用方收到 `TIMEOUT`。目标是车上六套、仓内九套、备用七套。光看一句正确的回复，既可能漏掉一次没执行的操作，也可能漏掉重复扣库存。
@@ -51,7 +81,9 @@ python3 starter.py replay runs/double
 | 无 | 三项基础工具，位于 `.tools/` |
 | `--paired` | 基础工具和 `.paired-tools/` 中的配对统计工具 |
 | `--stateful` | 仅安装 `.stateful-tools/` 中的两项库存工具 |
-| `--paired --stateful` | 全部六项工具 |
+| `--paired --stateful` | 原有六项工具 |
+| `--judges` | 仅安装 `.judge-tools/` 中的评审一致性工具 |
+| `--paired --stateful --judges` | 全部七项工具 |
 
 ### 同一条轨迹如何接受两次检查
 
@@ -74,7 +106,7 @@ python3 starter.py replay runs/double
 
 独立子命令只接受内置案例和全新输出目录，单条轨迹最多六次调用。**库存结果全部留在本地**。该模式不执行划分审计和轨迹脱敏，也不生成 `review/`。它只验证固定契约与模拟器，无法验证外部库存、生产环境重试或真实模型能力。
 
-`stock/v1` 清单记录案例、解释器版本、源码与锁的哈希、依赖提交、门槛判定和文件清单。复跑会从内置案例重新生成结果、核对已有文件并返回原退出码。命令错误或证据漂移返回 2，依赖缺失或被修改返回 3。仅安装库存工具时，用 `python3 -m unittest discover -s tests -p test_stock.py -v` 验证。完整测试先运行 `python3 starter.py fetch --paired --stateful`，再运行 `python3 -m unittest discover -s tests -v`。
+`stock/v1` 清单记录案例、解释器版本、源码与锁的哈希、依赖提交、门槛判定和文件清单。复跑会从内置案例重新生成结果、核对已有文件并返回原退出码。命令错误或证据漂移返回 2，依赖缺失或被修改返回 3。仅安装库存工具时，用 `python3 -m unittest discover -s tests -p test_stock.py -v` 验证。完整测试先运行 `python3 starter.py fetch --paired --stateful --judges`，再运行 `python3 -m unittest discover -s tests -v`。
 
 ## 同题配对，按整个场景重采样
 
@@ -164,8 +196,8 @@ python3 starter.py run --out runs/unsafe --rules fixtures/weak.json
 
 | 退出码 | 含义 | 本地排查方向 |
 | ---: | --- | --- |
-| 0 | 运行通过或依赖安装完成 | 检查 `run` 的 `review/` 或 `stateful` 的 `private/report.md` |
-| 1 | 数据泄漏、指标回退或案例检查失败 | 查看 `private/` 下已生成的 `audit.json`、`gate.json`、`comparison.json` |
+| 0 | 运行通过或依赖安装完成 | 检查 `run` 的 `review/` 或 `stateful`、`judges` 的 `private/report.md` |
+| 1 | 数据泄漏、指标回退或案例检查失败 | 查看 `private/` 下已生成的 `audit.json`、`gate.json`、`comparison.json`。评审模式查阅 `private/summary.json` |
 | 2 | 输入错误、目标已存在、运行异常或复跑不一致 | 检查格式、大小、目录内容与 Python 版本 |
 | 3 | 依赖缺失、被改动或下载失败 | 将受影响的缓存移到别处，从可信项目副本用相应选项重新拉取 |
 | 4 | 脱敏失败或脱敏结果不符合白名单 | 检查规则和已生成的 `private/redaction.json` |
@@ -192,11 +224,11 @@ python3 -m unittest discover -s tests -v
 
 ## 复跑与依赖
 
-`run` 的第 2 版清单记录划分摘要、可选修复结论、评分检查、严格导出和独立复核结果。空值代表该步骤被跳过。复跑第 1 版清单时，请使用[原版程序](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff)及其原始锁。每个版本请使用独立缓存。升级会改变源码哈希，旧的配对版清单请用[对应版本](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0)复跑。
+`run` 的第 2 版清单记录划分摘要、可选修复结论、评分检查、严格导出和独立复核结果。空值代表该步骤被跳过。复跑第 1 版清单时，请使用[原版程序](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff)及其原始锁。每个版本请使用独立缓存。升级会改变源码哈希，旧的配对版清单请用[对应版本](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0)复跑。原库存版清单请用[对应提交](https://github.com/mabjjack-commits/agent-eval-starter/tree/b4dbd8787ead0eac8d4d68cb6161c84df416868f)复跑。
 
 `replay` 先核对已有文件，再从保存的输入副本在临时目录复跑，最后逐字节比较清单。清单记录源代码和产物的 SHA-256、上游提交、参数及完整 Python 版本。复现成功会返回**原退出码**，包括 1 或 4。额外文件、无法读取的目录、空目录、符号链接或特殊文件会使清单检查失败。请在目录内容稳定时复跑。清单不比较权限，无法可靠检测并发写入。清单没有签名，仅用于检查漂移，请只复跑自己可信的本地结果。
 
-不带选项的 `fetch` 仅从 GitHub codeload 拉取三个指定提交，逐文件核验 SHA-256 后保留列出的常规源码文件和原许可证，不执行归档中的安装脚本。运行时只把校验通过的文件复制到临时目录，再用隔离的 Python 调用三个上游命令行工具。请先确认本地项目代码和依赖锁可信。[第三方声明](THIRD_PARTY.md) 收录全部 MIT 版权信息。
+不带选项的 `fetch` 仅从 GitHub codeload 拉取三个指定提交，逐文件核验 SHA-256 后保留列出的常规源码文件和原许可证，不执行归档中的安装脚本。运行时只把校验通过的文件复制到临时目录，再用隔离的 Python 调用所选的上游命令行工具。请先确认本地项目代码和依赖锁可信。[第三方声明](THIRD_PARTY.md) 收录全部 MIT 版权信息。
 
 更新锁时先按提交逐一审查上游代码和许可，核对 `locked_tools.py` 的文件白名单，再独立计算源码及离线查看器资源的哈希。新建缓存拉取依赖，完整跑所有案例和失败测试，并核对原七题分数后再采用新版锁。不要为了消除下载错误直接重写哈希。
 
