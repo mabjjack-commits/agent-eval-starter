@@ -59,5 +59,14 @@ jobs:
           status=0
           python3 starter.py replay runs/panels || status=$?
           test "$status" -eq 1
+      - name: Require verified outcomes across explicit runs
+        run: |
+          python3 review_runs.py runs/ci runs/feedback runs/paired runs/stock runs/judges
+          status=0
+          python3 review_runs.py --json runs/ci runs/double || status=$?
+          test "$status" -eq 1
+          status=0
+          python3 review_runs.py --json runs/ci runs/double runs/missing || status=$?
+          test "$status" -eq 2
       - name: Test positive and negative paths
         run: python3 -m unittest discover -s tests -v
