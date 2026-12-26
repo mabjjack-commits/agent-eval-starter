@@ -1,5 +1,7 @@
 # Agent Eval Starter
 
+**A reproducible integration tutorial.** Follow one synthetic task from split checks through replay, scoring and review. The optional exercises isolate different failure modes. All scores describe scripted examples only.
+
 [简体中文](README.zh-CN.md) · MIT · Python standard library · No API keys
 
 A mechanic moves a repaired wheel from locker JADE-8 to AMBER-2. The assistant can see the correction, yet a stale lookup sends the rider to the original locker. **Which step failed?** Replay two interleaved repair tickets, inspect the evidence behind each answer and test whether a trace is ready for human review.
@@ -29,6 +31,28 @@ Open `runs/demo/review/report.html` locally. The last row shows how many probes 
 | stale | 5/7 | 4/7 | 6/7 | 4/7 | 2 |
 
 The unassigned ticket needs no evidence and expects `NONE`. That explains the one retrieval pass with an empty retrieval list. History can fail even when retrieval repairs the answer.
+
+## Choose an exercise
+
+| Question | Starter command after the matching fetch | Tools to inspect separately |
+| --- | --- | --- |
+| Did a split, memory or masking check fail? | `run` or `run --trajectory` | EvalSplit Guard, Context Replay Lab, TraceSafe |
+| Did the two policies differ on the same items? | `run --paired` | Paired Eval Stats |
+| Was a valid call applied exactly once? | `stateful` | Tool Contract Lab, Stateful Agent Lab |
+| Did both reviewers agree on an incorrect answer? | `judges` | Judge Agreement Lab |
+
+Each exercise needs `--out` and a new directory. The [pinned tools](THIRD_PARTY.md) can also be used individually. A successful run covers only these fixtures and selected commits.
+
+### Keep the selected policy unambiguous
+
+Spell every option in full and use it **at most once**, including flags, `--out` and `--case`. Both `--candidate stale` and `--candidate=stale` work. Omitting it selects `latest`. Repeating an option even with the same value, abbreviating it or mixing incompatible modes returns **2** before dependency checks or output creation. Ask for help separately with `python3 starter.py run --help`. Use `replay` with one directory.
+
+```sh
+python3 starter.py run --out runs/regression --candidate stale
+python3 starter.py run --out runs/conflict --candidate stale --candidate=latest
+```
+
+Run these separately. The first returns **1** with two regressions. The second returns **2** in either order and creates no directory. Pass one policy per invocation. Keep paired generation separate from `--suite` and `--trajectory`. Both `--seed` and `--groups` require `--paired`. Distinct fetch flags still combine, and `--strict-share` works with either paired or trajectory mode.
 
 ## Can two reviewers agree and both be wrong?
 
@@ -223,6 +247,8 @@ python3 -m unittest discover -s tests -v
 - In independent mode each input is limited to 512 KiB, the suite to 512 events and 1–64 probes, and exported requests to 2 MiB. Upstream limits also apply, including 64 KiB for redaction rules and 8 MiB for traces. Use UTF-8 JSON without a byte order mark. Other encodings, blank training rows and non-string training values are rejected. Unicode is welcome in dialogue text. Only ASCII characters are accepted in the structured fact syntax, even for case-insensitive matches. A malformed run may leave an incomplete private directory.
 
 ## Reproduce the evidence
+
+For runs created with [c4ab41c](https://github.com/mabjjack-commits/agent-eval-starter/tree/c4ab41cd7462f7a0712c733f96bb0fd84f579c3a), replay with that checkout and its original Python version. The CLI fix changes the hash of `starter.py`. Existing manifests remain bound to their original source. Do not edit their hashes to force a match.
 
 For `run`, manifest schema 2 includes the split digest, optional proposal outcome, score gate, strict export and independent check. A null stage was skipped. Run earlier schema 1 manifests with the [original starter](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff) and its original lock. Keep a separate cache for each version. Source hashes change across releases. Use the [matching paired release](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0) for its existing manifests. Keep the [stock release](https://github.com/mabjjack-commits/agent-eval-starter/tree/b4dbd8787ead0eac8d4d68cb6161c84df416868f) for runs made with it.
 
