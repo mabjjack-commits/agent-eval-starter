@@ -8,3 +8,5 @@ __pycache__/
 /.paired-tools/
 /.stateful-tools/
 /.judge-tools/
+/.upgrade-cache/
+/.upgrade-*/

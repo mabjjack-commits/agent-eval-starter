@@ -1,0 +1,90 @@
+{
+  "context-replay-lab": {
+    "commit": "e197bf5b9dcb12fd2bfbf4b389f771ab899504c6",
+    "files": {
+      "LICENSE": "9a197a0da17b6f2348ab9f2bdd381a63e32347aa4dba805cf92192c3006393d1",
+      "context_replay_lab/__init__.py": "f938e7dad07e755e50807bbc0588978bb2f890f021161d19cc39113801df2938",
+      "context_replay_lab/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+      "context_replay_lab/budget.py": "528395ea9ab5649090274600122f94dc17df3bf9174b646b6a513c25f561bff5",
+      "context_replay_lab/budget_replay.py": "bb3d89c5366c04e34b493696fac0ae6c0f29d9d9f13a5ad1b1d7eb4fce29c621",
+      "context_replay_lab/cli.py": "70094ba82fb3e137662c5ce5eb42a3f42f54448922fa032613262cd6d02c0465",
+      "context_replay_lab/engine.py": "5655fe18d4c45b20338478aefe162c071cf60046ae1b6b3c789a9d51bae8cc4a",
+      "context_replay_lab/protocol.py": "a916b48d55485a33158c717190b7d377f4c5d2bdf5cc6fbcee72216370c93ad9",
+      "context_replay_lab/report.py": "b2d88169eb568159799eb441a8a997bc5502bd5efe7fb19cbbf6324d94191894",
+      "context_replay_lab/scenarios.py": "ed02c69c361a1341cdab757acb73ba6e2e1cdcd930270bfce3eafa84e7285d65",
+      "context_replay_lab/trajectory.py": "ee6cf583a5b5b40ffa8313b1f0a5b5b269f6092ff0905eef5e7fabe264c5e863",
+      "context_replay_lab/viewer.css": "904468ba048758ca0c205dee9eeb9cd93c727f3dc78b5487299a046345360733",
+      "context_replay_lab/viewer.js": "9a58af1dee8a61ebce0ca96813c12ca37a04cdd7027ddeacc8f61939837df783",
+      "context_replay_lab/viewer.py": "05a032207f94f6616d665751fdce04ef0f6b51118c3dba16119af2af0b679238"
+    }
+  },
+  "evalsplit-guard": {
+    "commit": "3b4c086766e273319e391066847607c8a822269e",
+    "files": {
+      "LICENSE": "4bd175eeb6071daa6f8ae53a9930f2c9c881ed13c3e1a2137ca4c11cbd030322",
+      "evalsplit_guard.py": "4658aa642dfd902f0bfc3660990d3f1e2802d567157d8f1f796562ac29e5320b"
+    }
+  },
+  "judge-agreement-lab": {
+    "commit": "e567153f60b81b80b5425d08b77b0dad20e23704",
+    "files": {
+      "LICENSE": "8c972332d10dd74f8466a8890da95f6b0a695588211e1c9dc03116f1688fa2cc",
+      "judge_agreement_lab/__init__.py": "7a5688df736febe5dbfb441224d51e25a098f211962549801ff9578ea015145e",
+      "judge_agreement_lab/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+      "judge_agreement_lab/cli.py": "fcccf70624f60c2178e502e194430f89e13765d8dccb12fd6a3722a3b69ff9c8",
+      "judge_agreement_lab/metrics.py": "ddb36c0bdb08600ddb530855c84669d831679b5308a82e43fbee3b2e9439233b",
+      "judge_agreement_lab/records.py": "293d852b89f4de6ffabfe489f69b1f5bd944ad18c0f5e39f724ac4363d3e5b64"
+    }
+  },
+  "paired-eval-stats": {
+    "commit": "d4932fd00e8dee649d871e1b72f534f3e87d7bed",
+    "files": {
+      "LICENSE": "af25cfe49d8855e89082532653be4ffb43ca12a31dd572ddda2dc0d31ab66c93",
+      "paired_eval_stats/__init__.py": "594bad341b5084ff189fdda0ffa476f1ea356cb4bc65046caf8b3cdc03930083",
+      "paired_eval_stats/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+      "paired_eval_stats/cli.py": "8a3274cc30133b7c7905b08c377577266dea51e65f0ea802803b03de78fc1271",
+      "paired_eval_stats/continuous.py": "75dff9b57c0ef1646c8fc04e6f1c3110a62868d8d06d1a9c0c54f4583942acce",
+      "paired_eval_stats/data.py": "4f437ee75538f33436ec87446d33c1b1b02a0c713eb01386929a385fcb89db7b",
+      "paired_eval_stats/stats.py": "e5df0f45d2271423cf37cf8d664282c0de1f135254691c38f69ee18ee63703e1"
+    }
+  },
+  "stateful-agent-lab": {
+    "commit": "84632afc9f710ed4988c9bbb324213211234355c",
+    "files": {
+      "LICENSE": "a2b5d22b4efc41098aa53b8702928cb8b2bcb4aaa1ccd7303b9a87d5041298e9",
+      "stateful_agent_lab/__init__.py": "1d9033d61ba547a243e29069be8c63709cd30170cc336289ce3d766f593db5dc",
+      "stateful_agent_lab/__main__.py": "9d11c1bd72a067a2be2dbc6248ee7c3b55ca3da8d465da28daf0723019a799b5",
+      "stateful_agent_lab/domains.py": "b6cc7eeb20fe6074ebdb2e3b04d9dd38cef95a3df7eb26685a1c5ffe9cdeed6e",
+      "stateful_agent_lab/engine.py": "be3afa41cb1a00bf2d139b943399ba0ef90157c06e8cb471eda30074a2805a62",
+      "stateful_agent_lab/evaluation.py": "a6ac1c8f5a7f889d61c80d60caa375f9d6ff4d85cf858bc8b7a2a66b126696e7",
+      "stateful_agent_lab/experiment.py": "379a89fab2acacb7454000e5b13b5601f20ded253e2e2b41514c81aba9d81397",
+      "stateful_agent_lab/players.py": "35bf256f4bb9c15349ff94451cd9969dd437dd3a9f76b40d28b945e64f316daf",
+      "stateful_agent_lab/reduction.py": "12d67b13f1ba7293b02dcc1d930fc6989829132923d3a4006eb29324eb119ae2",
+      "stateful_agent_lab/verification.py": "38f287aacc88adc5b115e5aaf6f57b2a13f7e33762bfa3b0d7933cd9c3e029a3",
+      "stateful_agent_lab/wire.py": "87c389f21e0fd895b70095b50120dea2ab5d127ecaba8daaedc5da36db9bc82a"
+    }
+  },
+  "tool-contract-lab": {
+    "commit": "01b665cf126bcb0eb6944ed8dc97f53b91f880a7",
+    "files": {
+      "LICENSE": "eaf89ee21c9c3670a308d04a6181ca33570b5a7af278da9670a1cf8946eb04bb",
+      "tool_contract_lab/__init__.py": "43f9d64226fe42b8fb7e063b0e6e85228104267179eab2c51300879aa3b08cbf",
+      "tool_contract_lab/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+      "tool_contract_lab/cli.py": "0466d31d75af4f4870d047bde2c5cbbfe30f92a700ebc0a266cedf19842d1f10",
+      "tool_contract_lab/compare.py": "69f1c92aad97f38a2da00d33044e07e2a487707c2693d8d9b13a854fdd588d38",
+      "tool_contract_lab/data.py": "64571cce65976998f2b70518d0e5f62a522998f8f7446db1d2e1f16dffb83150",
+      "tool_contract_lab/importer.py": "87b331269365e4414448132cdb6bbcb3baf22b8a4b3439dcd889c1fc1b223148",
+      "tool_contract_lab/probe.py": "ab69a5c45744735b4a2b7e5090b1bf5f69250095b38dbc8867a1e71bea280441",
+      "tool_contract_lab/report.py": "88d815efa668ff76c0f3bb3e413833ddfabc5fa8d51a621c7a8b8552d79e11bc",
+      "tool_contract_lab/schema.py": "68ebe59f8b2c9cca1741437027e683b3c6f36595d26a50d9746eab789ec7f55b",
+      "tool_contract_lab/validate.py": "5531998e8fc35dfb8d65f65b7864f52424d4df33bb1e9afeafa6daadca9fef7b"
+    }
+  },
+  "trace-safe-cli": {
+    "commit": "af5d968bc22175c21512877b0f249ea9f8431a57",
+    "files": {
+      "LICENSE": "a8dfde039c707e2eb173c29c423a49fadcf809d994560ec6ae26b25758dc8394",
+      "tracesafe.py": "fea544e723ec26e835dfdee0efe3ed151739f8cd09fa4638980195f10975b523"
+    }
+  }
+}
