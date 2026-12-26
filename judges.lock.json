@@ -1,0 +1,13 @@
+{
+  "judge-agreement-lab": {
+    "commit": "e567153f60b81b80b5425d08b77b0dad20e23704",
+    "files": {
+      "LICENSE": "8c972332d10dd74f8466a8890da95f6b0a695588211e1c9dc03116f1688fa2cc",
+      "judge_agreement_lab/__init__.py": "7a5688df736febe5dbfb441224d51e25a098f211962549801ff9578ea015145e",
+      "judge_agreement_lab/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+      "judge_agreement_lab/cli.py": "fcccf70624f60c2178e502e194430f89e13765d8dccb12fd6a3722a3b69ff9c8",
+      "judge_agreement_lab/metrics.py": "ddb36c0bdb08600ddb530855c84669d831679b5308a82e43fbee3b2e9439233b",
+      "judge_agreement_lab/records.py": "293d852b89f4de6ffabfe489f69b1f5bd944ad18c0f5e39f724ac4363d3e5b64"
+    }
+  }
+}

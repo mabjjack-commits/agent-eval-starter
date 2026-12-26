@@ -12,13 +12,23 @@ from locked_tools import DependencyError, ROOT, Tools, fetch
 from pipeline import CANDIDATES, InputError, execute, read, replay, unique
 
 
+PANELS = ("calibrated", "shared", "split", "missing", "constant", "single")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
     install = commands.add_parser("fetch", allow_abbrev=False, help="download and verify pinned sources once")
     install.add_argument("--paired", action="store_true", help="include grouped comparison tools")
     install.add_argument("--stateful", action="store_true",
-                         help="fetch only the two stock tools, or all tools with --paired")
+                         help="include the stock tools (alone if no other flags)")
+    install.add_argument("--judges", action="store_true",
+                         help="include Judge Agreement Lab (alone if no other flags)")
+    panel = commands.add_parser("judges", allow_abbrev=False,
+                                help="compare two scripted reviewers against a synthetic answer key")
+    panel.add_argument("--out", type=Path, required=True, help="new private output directory")
+    panel.add_argument("--case", action="append", choices=(*PANELS, "all"),
+                       help="one panel (default calibrated) or all panels, including failures")
     episode = commands.add_parser("stateful", allow_abbrev=False,
                                 help="verify one built-in stock transfer and its tool contract")
     episode.add_argument("--out", type=Path, required=True, help="new private output directory")
@@ -44,28 +54,36 @@ def main():
     check = commands.add_parser("replay", help="verify and rerun an existing local manifest")
     check.add_argument("directory", type=Path)
     args = parser.parse_args()
-    if args.action == "stateful":
+    if args.action in ("stateful", "judges"):
         if args.case and len(args.case) > 1:
-            episode.error("Use exactly one case per run.")
-        args.case = args.case[0] if args.case else "careful"
+            parser.error("Use exactly one case per run.")
+        args.case = args.case[0] if args.case else ("careful" if args.action == "stateful" else "calibrated")
     os.umask(0o077)
     try:
         if args.action == "fetch":
-            fetch(args.paired, args.stateful)
+            fetch(args.paired, args.stateful, args.judges)
             return 0
         with tempfile.TemporaryDirectory() as temp:
             stock = args.action == "stateful"
+            judges = args.action == "judges"
             if args.action == "replay":
                 directory = args.directory.absolute()
                 if directory.is_symlink():
                     raise ValueError
                 manifest = json.loads(read(directory / "manifest.json").decode("utf-8"),
                                       object_pairs_hook=unique)
-                if not isinstance(manifest, dict) or manifest.get("schema") not in (2, "stock/v1"):
+                if not isinstance(manifest, dict) or manifest.get("schema") not in (2, "stock/v1", "judges/v1"):
                     raise InputError("Use the matching starter release to replay this manifest.")
                 stock = manifest["schema"] == "stock/v1"
-            tools = Tools(Path(temp), stateful=stock)
-            if stock:
+                judges = manifest["schema"] == "judges/v1"
+            tools = Tools(Path(temp), stateful=stock, judges=judges)
+            if judges:
+                from judge_demo import run_judges, replay_judges
+                if args.action == "judges":
+                    code, msg = run_judges(tools, args.out.absolute(), args.case, PANELS)
+                else:
+                    code, msg = replay_judges(tools, directory, PANELS)
+            elif stock:
                 from stock_demo import run_stock, replay_stock
                 if args.action == "stateful":
                     code, msg = run_stock(tools, args.out.absolute(), args.case)

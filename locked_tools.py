@@ -22,6 +22,13 @@ TRACE = "trace-safe-cli"
 PAIRED = "paired-eval-stats"
 STATE = "stateful-agent-lab"
 CONTRACT = "tool-contract-lab"
+JUDGE = "judge-agreement-lab"
+JUDGE_CACHE = ROOT / ".judge-tools"
+JUDGE_LOCK = ROOT / "judges.lock.json"
+JUDGE_FILES = {JUDGE: {"LICENSE"} | {
+    f"judge_agreement_lab/{name}.py"
+    for name in ("__init__", "__main__", "cli", "metrics", "records")
+}}
 STATE_LOCK = ROOT / "stateful.lock.json"
 STATE_CACHE = ROOT / ".stateful-tools"
 STATE_FILES = {
@@ -118,13 +125,15 @@ def download(name, pin, stage):
             path.write_bytes(content)
 
 
-def fetch(paired=False, stateful=False):
-    if not stateful or paired:
+def fetch(paired=False, stateful=False, judges=False):
+    if paired or not (stateful or judges):
         install(pins(), CACHE)
     if stateful:
         install(pins(STATE_LOCK, STATE_FILES), STATE_CACHE)
     if paired:
         install(pins(PAIRED_LOCK, PAIRED_FILES), PAIRED_CACHE)
+    if judges:
+        install(pins(JUDGE_LOCK, JUDGE_FILES), JUDGE_CACHE)
 
 
 def install(lock, cache):
@@ -159,7 +168,8 @@ def verify(lock, stage=None, cache=CACHE):
                 if sha(content) != expected:
                     raise OSError
             except OSError as exc:
-                flag = " --stateful" if name in STATE_FILES else " --paired" if name == PAIRED else ""
+                flag = {STATE_CACHE: " --stateful", PAIRED_CACHE: " --paired",
+                        JUDGE_CACHE: " --judges"}.get(cache, "")
                 raise DependencyError(
                     f"Missing or modified {name}/{rel}. Move any existing {cache.name} aside "
                     f"and run python3 starter.py fetch{flag}."
@@ -171,10 +181,17 @@ def verify(lock, stage=None, cache=CACHE):
 
 
 class Tools:
-    def __init__(self, stage, *, stateful=False):
+    def __init__(self, stage, *, stateful=False, judges=False):
         self.root = stage
-        self.lock = pins(STATE_LOCK, STATE_FILES) if stateful else pins()
-        verify(self.lock, stage, STATE_CACHE if stateful else CACHE)
+        if stateful and judges:
+            raise ValueError("Choose one exercise.")
+        if judges:
+            self.lock, cache = pins(JUDGE_LOCK, JUDGE_FILES), JUDGE_CACHE
+        elif stateful:
+            self.lock, cache = pins(STATE_LOCK, STATE_FILES), STATE_CACHE
+        else:
+            self.lock, cache = pins(), CACHE
+        verify(self.lock, stage, cache)
 
     def enable_paired(self):
         extra = pins(PAIRED_LOCK, PAIRED_FILES)
@@ -185,7 +202,7 @@ class Tools:
         base = self.root / tool
         if tool not in self.lock:
             raise DependencyError("Tool has not been verified.")
-        if tool in (REPLAY, PAIRED, STATE, CONTRACT):
+        if tool in (REPLAY, PAIRED, STATE, CONTRACT, JUDGE):
             entry = tool.replace("-", "_")
             # -I excludes the working directory. Import only the verified package.
             launch = ["-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); "

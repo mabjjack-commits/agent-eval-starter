@@ -30,6 +30,36 @@ Open `runs/demo/review/report.html` locally. The last row shows how many probes 
 
 The unassigned ticket needs no evidence and expects `NONE`. That explains the one retrieval pass with an empty retrieval list. History can fail even when retrieval repairs the answer.
 
+## Can two reviewers agree and both be wrong?
+
+A bicycle workshop ships a kit order only when it is paid and fully packed. Each of 12 fixed orders includes a proposed action, `send` or `wait`. A stamp is optional. Two scripted reviewers each mark each proposal `accept` or `revise`. The [exercise](judge_demo.py) computes a separate answer key from the dispatch rule. Neither reviewer gets the key.
+
+```sh
+python3 starter.py fetch --judges
+python3 starter.py judges --out runs/check
+python3 starter.py replay runs/check
+python3 starter.py judges --case all --out runs/panels
+python3 starter.py replay runs/panels
+```
+
+The first command installs only [Judge Agreement Lab 0.1.0](https://github.com/mabjjack-commits/judge-agreement-lab/tree/e567153f60b81b80b5425d08b77b0dad20e23704) from the [judge lock](judges.lock.json). Take `.judge-tools/` with this project to work offline. The last two commands each return **1 by design**. Run them separately if your shell stops on errors. Open `runs/panels/private/report.md` or use one case name in place of `all` with a new output directory.
+
+| Case | Jointly rated | Raw matches | Cohen κ | A correct / rated | B correct / rated | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `calibrated` (default) | 12/12 | 12/12 | 1 | 12/12 | 12/12 | 0 |
+| `shared` | 12/12 | 12/12 | 1 | 6/12 | 6/12 | 1 |
+| `split` | 12/12 | 8/12 | 0.4 | 10/12 | 10/12 | 1 |
+| `missing` | 8/12 | 8/8 | 1 | 8/9 | 8/9 | 1 |
+| `constant` | 12/12 | 12/12 | undefined | 6/12 | 6/12 | 1 |
+| `single` | 1/12 | 0/1 | withheld | 10/12 | 1/1 | 1 |
+
+- **Agreement can hide a shared mistake.** The first two panels have identical agreement reports. In `shared`, both reviewers allow dispatch when either prerequisite holds. They make the same six mistakes. Only complete coverage and zero errors against the synthetic key pass. Every selected panel must pass. Agreement never sets the gate.
+- **The direction of errors matters.** In `split`, A wrongly requires a stamp and rejects two valid proposals. B accepts any wait and approves two invalid proposals. The matrix is `[[4,0],[4,4]]` with A rows and B columns, both ordered accept then revise.
+- **Missingness changes the comparison.** In `missing`, at least one rating disappears on each disputed order. The CLI sees ten orders and drops two incomplete ones. The full roster adds two orders with no ratings. Each reviewer missed three. On the eight jointly rated items both score 8/8. Individual accuracy uses all nine ratings each supplied. Missing labels count only toward coverage.
+- **Undefined κ stays null.** In `constant` both always accept, so chance agreement equals one. In `single` only one order has two ratings. Even a defined κ is descriptive here. These hand-built cases share orders and provide no statistical significance or real model accuracy estimate.
+
+Under `private/`, compare `tasks.json` and `oracle.json` with each panel's `ratings.jsonl` and original CLI `agreement.json`. Only ratings go to the CLI. It uses nominal weights and drops incomplete orders for agreement. The starter independently checks the counts, matrix, marginals, raw agreement and κ. Inspect `summary.json` for errors by item, coverage and both accuracy denominators. This command accepts only built-in cases and produces no share packet. The `judges/v1` manifest binds the case, gate, Python version, sources, dependency and artifact hashes. Replay rebuilds the inputs from code. With only this cache, run `python3 -m unittest discover -s tests -p test_judges.py -v`.
+
 ## Did the transfer happen exactly once?
 
 The mobile workshop needs four brake-pad sets. The first transfer returns `BUSY` without changing stock. The second commits the transfer but returns `TIMEOUT`. The van should end with six sets, the cage with nine and the reserve with seven. A correct message alone can hide both a missed write and a duplicate write.
@@ -51,7 +81,9 @@ Only the explicit fetch needs a network. The [stock lock](stateful.lock.json) co
 | none | Base three tools in `.tools/` |
 | `--paired` | Base plus grouped statistics in `.paired-tools/` |
 | `--stateful` | Only the two stock tools in `.stateful-tools/` |
-| `--paired --stateful` | All six tools |
+| `--paired --stateful` | Base, paired and stock tools |
+| `--judges` | Only Judge Agreement Lab in `.judge-tools/` |
+| `--paired --stateful --judges` | All seven tools |
 
 ### Read one trace in two ways
 
@@ -74,7 +106,7 @@ Only the explicit fetch needs a network. The [stock lock](stateful.lock.json) co
 
 This separate subcommand accepts only a built-in case and a fresh output directory. There are at most six calls. **All stock artifacts stay private.** There is no split audit, trace redaction or `review/` directory in this mode. The exercise checks a simulator and fixed contract only. It cannot verify an external inventory, production retries or model ability.
 
-The `stock/v1` manifest binds the case, interpreter, source and lock hashes, commits, gate and file inventory. Replay regenerates from a built-in case, verifies the saved artifacts and returns the original exit. Bad options or changed evidence return 2. Missing or modified dependencies return 3. With just the stock tools, test with `python3 -m unittest discover -s tests -p test_stock.py -v`. For all tests use `python3 starter.py fetch --paired --stateful` then `python3 -m unittest discover -s tests -v`.
+The `stock/v1` manifest binds the case, interpreter, source and lock hashes, commits, gate and file inventory. Replay regenerates from a built-in case, verifies the saved artifacts and returns the original exit. Bad options or changed evidence return 2. Missing or modified dependencies return 3. With just the stock tools, test with `python3 -m unittest discover -s tests -p test_stock.py -v`. For all tests use `python3 starter.py fetch --paired --stateful --judges` then `python3 -m unittest discover -s tests -v`.
 
 ## Compare the same questions in groups
 
@@ -160,8 +192,8 @@ python3 starter.py run --out runs/unsafe --rules fixtures/weak.json
 
 | Exit | Meaning | Where to look |
 | ---: | --- | --- |
-| 0 | Run passed, or fetch completed | Inspect `review/` for `run`, or `private/report.md` for `stateful` |
-| 1 | Split finding, probe regression or failed exercise check | `private/audit.json`, `gate.json` and `comparison.json` when reached |
+| 0 | Run passed, or fetch completed | Inspect `review/` for `run`, or `private/report.md` for `stateful` or `judges` |
+| 1 | Split finding, probe regression or failed exercise check | `private/audit.json`, `gate.json` and `comparison.json` when reached. For judges see `private/summary.json` |
 | 2 | Bad input, existing output, runtime error or replay mismatch | Check schemas, limits, file inventory and interpreter version |
 | 3 | Missing, modified or unavailable dependency | Move the affected cache aside, then repeat the matching fetch from a trusted checkout |
 | 4 | Redaction failed or the resulting records violated the allowlist | Inspect rules and `private/redaction.json` if present |
@@ -192,12 +224,12 @@ python3 -m unittest discover -s tests -v
 
 ## Reproduce the evidence
 
-For `run`, manifest schema 2 includes the split digest, optional proposal outcome, score gate, strict export and independent check. A null stage was skipped. Run earlier schema 1 manifests with the [original starter](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff) and its original lock. Keep a separate cache for each version. Source hashes change across releases. Use the [matching paired release](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0) for its existing manifests.
+For `run`, manifest schema 2 includes the split digest, optional proposal outcome, score gate, strict export and independent check. A null stage was skipped. Run earlier schema 1 manifests with the [original starter](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff) and its original lock. Keep a separate cache for each version. Source hashes change across releases. Use the [matching paired release](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0) for its existing manifests. Keep the [stock release](https://github.com/mabjjack-commits/agent-eval-starter/tree/b4dbd8787ead0eac8d4d68cb6161c84df416868f) for runs made with it.
 
 `replay` verifies the local file inventory, runs again in a temporary directory using the saved inputs and compares the full manifest, including source and file SHA-256 values, pinned commits, configuration and exact Python version. A matching replay returns the **original exit code**, including 1 or 4. Extra files, scan errors, empty directories, symlinks and special files invalidate the inventory. Check stable local directories only. This comparison does not detect concurrent writes reliably or compare permissions. Use the same runtime. Manifests detect drift and are unsigned. Replay only your own trusted runs.
 
-Without flags, `fetch` contacts GitHub codeload for the three fixed commits. It checks each listed regular file against SHA-256 before installing source and original licenses. No archive scripts or installers are run. Every evaluation copies verified bytes into a fresh directory and invokes the upstream CLIs with isolated Python. The lock and local project code are trusted inputs. [Third-party notices](THIRD_PARTY.md) preserve the MIT licenses, including the optional statistics and stock dependencies.
+Without flags, `fetch` contacts GitHub codeload for the three fixed commits. It checks each listed regular file against SHA-256 before installing source and original licenses. No archive scripts or installers are run. Every evaluation copies verified bytes into a fresh directory and invokes the upstream CLIs with isolated Python. The lock and local project code are trusted inputs. [Third-party notices](THIRD_PARTY.md) preserve the MIT licenses, including the optional statistics, stock and judge dependencies.
 
 To review a lock update, compare the upstream sources and licenses at the exact commits, check the file allowlist in `locked_tools.py`, then independently hash the source files including the offline viewer assets. Use a fresh cache, run all exercises and the negative tests, and compare the original seven scores before adopting a new lock. Never regenerate hashes merely to silence a failed download.
 
-[CI](.github/workflows/ci.yml) targets a standard Ubuntu runner on public repositories. It fetches explicitly, runs all four modes, verifies replay and runs the tests. It uploads no artifacts.
+[CI](.github/workflows/ci.yml) targets a standard Ubuntu runner on public repositories. It fetches explicitly, runs all five modes, verifies replay and runs the tests. It uploads no artifacts.
