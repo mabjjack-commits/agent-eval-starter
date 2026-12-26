@@ -32,6 +32,34 @@ Open `runs/demo/review/report.html` locally. The last row shows how many probes 
 
 The unassigned ticket needs no evidence and expects `NONE`. That explains the one retrieval pass with an empty retrieval list. History can fail even when retrieval repairs the answer.
 
+## Decide whether a set of runs can pass together
+
+Suppose a change to the repair desk is ready for review. The latest policy passed, a stale policy regressed and the third report was edited. A single `replay` checks one directory. [The batch reviewer](review_runs.py) replays **every explicitly listed directory** and accepts the batch only if every run is verified and passed. It works with existing [b3ac71f](https://github.com/mabjjack-commits/agent-eval-starter/tree/b3ac71f013a69fa49b9e857a95d3d070986f430a) runs because the original runner and its source hashes are unchanged.
+
+After the base fetch, run this synthetic example in the project root. Use fresh output names. The third directory is a disposable copy. Copying stops if the destination already exists.
+
+```sh
+python3 starter.py run --out runs/ok
+python3 starter.py run --candidate stale --out runs/regressed
+python3 -c "import shutil; shutil.copytree('runs/ok', 'runs/edited'); open('runs/edited/private/report.md', 'a').write('edited')"
+python3 review_runs.py runs/ok runs/regressed runs/edited
+python3 review_runs.py --json runs/ok runs/regressed runs/edited
+```
+
+The stale run intentionally exits **1**. Run commands separately if your shell stops on errors. Both reviews exit **2**. The rows are in argument order, numbered from one.
+
+| Row | Status | Original exit | Evidence |
+| ---: | --- | ---: | --- |
+| 1 | `verified-pass` | 0 | All required gates passed |
+| 2 | `verified-fail` | 1 | The scoring regression reproduced |
+| 3 | `unverifiable` | null | The saved artifact no longer matches its inventory |
+
+- **0** requires at least one run and only verified passes. **1** means all runs were verified but one or more failed. A reproduced sharing failure keeps original exit 4 in its row. **2** takes priority for any unverifiable run or invalid request. A changed strict trace can also cause single-run exit 4, so the batch requires the exact successful replay confirmation as well as the original exit and gate decision.
+- `--json` prints one `review-runs/v1` object with `accepted`, `exit`, `counts`, `runs` and `error`. For automation require exit 0, `accepted` true and the expected row count. Check the expected modes and variants. The tool cannot know whether you omitted a required case. Unverified rows withhold mode, variant, exit and gate. `dependency` means a required lock or cache could not be verified. `inventory-mismatch` and `replay-mismatch` indicate evidence or reproduction problems. Check the original checkout, interpreter and trusted files before retrying.
+- Mix regular, trajectory, paired, stateful and judge exercises as needed. Only required caches are checked per row. The reviewer never fetches. It reports only ordinals, fixed labels and counts. It writes to stdout. Keep the result outside run directories. A reproduced pass gives no permission to share the underlying data.
+- Supply **1–8** distinct, non-overlapping physical directories. Limit each argument to 4,096 characters and each absolute path to 128 components. Avoid `..`, symlinks (including parent components), hard-linked files and special entries. Use `--` before paths starting with a dash. On macOS, resolve system aliases such as `/tmp` to their physical paths. The reviewer reads the manifest first and bounds each run to 128 entries, two nested directory levels, 512 KiB for the manifest, 16 MiB per file and 32 MiB total. The replay subprocess has 90 seconds per run.
+- Each replay uses a private temporary copy under the system `/tmp` directory and checks the original inventory again afterward. No original report is edited. Use stable, trusted local synthetic runs only. Concurrent writes can evade detection. Unsigned manifests cannot prove who ran the exercise, that copies are independent, or that a real model performed well.
+
 ## Choose an exercise
 
 | Question | Starter command after the matching fetch | Tools to inspect separately |
