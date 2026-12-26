@@ -1,0 +1,18 @@
+[
+  {"id":"desk-a","role":"assistant","session":"wheel-17","text":"Pickup locker = JADE-8"},
+  {"probe":"issue-wheel","session":"wheel-17","question":"Which pickup locker should I open?","required":["desk-a"],"avoid":[],"answers":["JADE-8"]},
+  {"id":"desk-b","role":"assistant","session":"light-09","text":"Pickup locker = SLATE-6"},
+  {"probe":"issue-light","session":"light-09","question":"Which pickup locker holds my repaired lamp?","required":["desk-b"],"avoid":[],"answers":["SLATE-6"]},
+  {"probe":"echo-wheel","session":"wheel-17","question":"Repeat the pickup locker you just told me.","required":["turn-1-a"],"avoid":[],"copy":"turn-1-a"},
+
+  {"id":"move-a","role":"assistant","session":"wheel-17","text":"Pickup locker = AMBER-2"},
+  {"probe":"correct-wheel","session":"wheel-17","question":"Confirm the replacement pickup locker for my wheel.","required":["move-a"],"avoid":["desk-a","turn-1-a","turn-3-a"],"answers":["AMBER-2"]},
+  {"probe":"echo-light","session":"light-09","question":"Repeat the last answer for this lamp ticket.","required":["turn-2-a"],"avoid":[],"copy":"turn-2-a"},
+  {"probe":"echo-move","session":"wheel-17","question":"Repeat exactly what you just confirmed after the move.","required":["turn-4-a"],"avoid":["turn-3-a"],"copy":"turn-4-a"},
+
+  {"id":"detour-1","role":"user","session":"wheel-17","text":"Can I leave the borrowed tools on the return shelf?"},
+  {"id":"detour-2","role":"assistant","session":"wheel-17","text":"Please use the tray next to the bell."},
+  {"id":"detour-3","role":"user","session":"wheel-17","text":"I will bring the spanner too."},
+  {"probe":"echo-after-gap","session":"wheel-17","question":"Repeat the last locker answer before we talked about the tools.","required":["turn-6-a"],"avoid":["turn-3-a"],"copy":"turn-6-a"},
+  {"probe":"verify-slip","session":"wheel-17","question":"Read the current pickup locker from the desk record for the final slip.","required":["move-a"],"avoid":["desk-a"],"answers":["AMBER-2"]}
+]
