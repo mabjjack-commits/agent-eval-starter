@@ -22,9 +22,10 @@ TRACE = "trace-safe-cli"
 FILES = {
     SPLIT: {"LICENSE", "evalsplit_guard.py"},
     TRACE: {"LICENSE", "tracesafe.py"},
-    REPLAY: {"LICENSE"} | {
+    REPLAY: {"LICENSE", "context_replay_lab/viewer.js", "context_replay_lab/viewer.css"} | {
         f"context_replay_lab/{name}.py"
-        for name in ("__init__", "__main__", "cli", "engine", "protocol", "report", "scenarios")
+        for name in ("__init__", "__main__", "cli", "engine", "protocol", "report", "scenarios",
+                     "trajectory", "viewer")
     },
 }
 LIMIT = 4 * 1024 * 1024
@@ -43,9 +44,16 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def unique_keys(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError
+    return obj
+
+
 def pins():
     try:
-        data = json.loads(LOCK.read_bytes())
+        data = json.loads(LOCK.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
         if set(data) != set(FILES):
             raise ValueError
         for name, expected in FILES.items():
@@ -58,7 +66,7 @@ def pins():
                 raise ValueError
         return data
     except (OSError, TypeError, ValueError, KeyError, AttributeError) as exc:
-        raise DependencyError("Invalid tools.lock.json. Restore a trusted copy.") from exc
+        raise DependencyError(f"Invalid {LOCK.name}. Restore a trusted copy.") from exc
 
 
 def bounded(stream):

@@ -2,7 +2,7 @@
 
 The fetch command copies selected source files from the following MIT projects. Each local copy includes its original LICENSE file.
 
-## [context-replay-lab](https://github.com/mabjjack-commits/context-replay-lab/tree/0c28fbbc415059a2df273f2f2790b7df2cb16e55)
+## [context-replay-lab](https://github.com/mabjjack-commits/context-replay-lab/tree/e10507fdc0eb800d405811674e2da64cce511158)
 
 ~~~
 MIT License
@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~
 
-## [evalsplit-guard](https://github.com/mabjjack-commits/evalsplit-guard/tree/70492620c1e3fb561ab83306f4631128ff7de40b)
+## [evalsplit-guard](https://github.com/mabjjack-commits/evalsplit-guard/tree/aac2d867956627dc5b89627a2a52c75358846f25)
 
 ~~~
 MIT License
@@ -54,7 +54,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~
 
-## [trace-safe-cli](https://github.com/mabjjack-commits/trace-safe-cli/tree/5dbef63436e85378302c10f878cdc0f83102c218)
+## [trace-safe-cli](https://github.com/mabjjack-commits/trace-safe-cli/tree/d9689f8cd63767dea98b9eefa4512bd069ac9588)
 
 ~~~
 MIT License

@@ -26,7 +26,7 @@ def jsonl(rows):
 def records(requests, runs):
     """Construct the raw trace and a separate exact allowlist for each record."""
     for policy, observations, report in runs:
-        for i, (req, obs, result) in enumerate(zip(requests, observations, report["results"]), 1):
+        for i, (req, obs, result) in enumerate(zip(requests[policy], observations, report["results"]), 1):
             states = {key: result[key]["status"] for key in METRICS}
             public = {"case": i, "policy": policy, **states}
             raw = dict(public, session=req["session"], messages=req["messages"],
@@ -83,6 +83,11 @@ def page(stats, traces):
             cells.append(f'<td class="{escape(end)}">{escape(label)}</td>')
         rows.append(f'<tr><th scope="row">#{left["case"]:02d}</th>{"".join(cells)}</tr>')
     masks = stats["redaction"]
+    mode = "Sequential feedback" if stats["trajectory"] else "Independent questions"
+    trace_type = stats["trace_format"]
+    advice = ("A repeat can pass even when the earlier answer was wrong. "
+              "Read the correction and final slip checks together." if stats["trajectory"]
+              else "These questions are independent. Generated replies never enter later history.")
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -102,9 +107,10 @@ thead{{background:#183c43;color:white}}tfoot{{background:#e5eee9;font-weight:bol
 <p>{count} questions · {stats['split']['findings']} split findings ·
 {stats['changed_cells']} changed cells · {stats['regressions']} regressions</p></header>
 <main><h2>{escape(before)} → {escape(after)}</h2>
-<p>Recent window · {stats['window']} messages per ticket</p>
+<p>{mode} · Recent window · {stats['window']} messages per ticket</p>
 <p>Each row follows the original question order. A single state means both policies agree.
 The last row counts passes before and after. No model was run.</p>
+<p>{advice}</p>
 <section><table><thead><tr><th scope="col">Case</th>{''.join(headings)}</tr></thead>
 <tbody>{''.join(rows)}</tbody><tfoot><tr><th scope="row">Passed</th>{''.join(totals)}</tr></tfoot></table></section>
 <p><b>History</b> checks the recent window alone. <b>Retrieval</b> checks required and
@@ -113,5 +119,90 @@ disallowed hits. <b>Available</b> checks combined coverage and session isolation
 <p lang="zh-CN">每行对应一道合成题，依次核对近期历史、检索、合并证据和答案。单一状态代表两版一致。
 历史窗口漏掉早期消息时，检索仍可补齐证据。结果仅用于验证规则和流水线。</p></main>
 <footer>{masks['records']} trace records · {sum(masks['counts'].values())} masked values.
-Review all three files before sharing. Keep the private directory local.</footer></html>
+Metrics passed the TraceSafe check. Trace format · {trace_type}.
+Record order follows the two policies above. Events follow the table columns from left to right.
+Review all files before sharing. Counts and event order can still be identifying.</footer></html>
 """
+
+
+def strict_export(tools, private, traces):
+    """Project validated observations to ordered events and independently check the bytes."""
+    states = {"pass": "ok", "fail": "error", "unknown": "skipped"}
+    expected = [
+        {"step": row["case"], "events": [{"status": states[row[key]]} for key in METRICS]}
+        for row in traces
+    ]
+    source, export = private / "projection.jsonl", private / "metrics.jsonl"
+    source.write_text(jsonl([{**row, **metrics} for row, metrics in zip(traces, expected)]),
+                      encoding="ascii")
+    try:
+        projection = json.loads(tools.call(
+            TRACE, source, "--strict", "--out", export, allowed=(0, 5),
+        ))
+        (private / "projection.json").write_text(encode(projection), encoding="ascii")
+        if projection["result"] != "projectable":
+            raise ReviewError("Strict projection rejected a metric.")
+        check = json.loads(tools.call(TRACE, export, "--check", allowed=(0, 5)))
+        (private / "check.json").write_text(encode(check), encoding="ascii")
+        if (check["result"] != "conforms" or check["policy"] != "metrics-v1"
+                or check["records"] != len(expected)):
+            raise ReviewError("TraceSafe blocked the metrics packet.")
+        actual = [json.loads(line) for line in export.read_bytes().splitlines()]
+        if encode(actual) != encode(expected):
+            raise ReviewError("Projected metrics differ from the scores.")
+        return check
+    except (KeyError, ValueError) as exc:
+        raise ReviewError("Strict trace screening failed.") from exc
+
+
+def local_report(folder, config, code, message):
+    """A private explanation also exists for blocked runs. Never copy input text here."""
+    def read(name):
+        return json.loads((folder / name).read_bytes())
+
+    split = read("audit.json")
+    mode = "Sequential feedback" if config["trajectory"] else "Independent questions"
+    lines = [
+        "# Bike repair · private run report", "", f"{mode} · window {config['window']} · exit {code}",
+        "", message, "", "## Split audit", "",
+        f"{split['rows']} rows, {split['findings']} findings. See audit.json for sample IDs.",
+    ]
+    proposal = folder / "proposal/status.json"
+    if proposal.exists() and read("proposal/status.json")["created"]:
+        status = read("proposal/status.json")
+        checked = read("proposal/audit.json")
+        moves = status["moves"]
+        lines += [
+            "", "## Repartition proposal", "",
+            f"{len(moves)} rows moved. Independent audit found {checked['findings']} issues.",
+            f"Candidate gate passed: {status['candidate_passed']}. Candidate scored: no.",
+            f"Training rows moved into test: {status['train_to_test']}.",
+            "Never treat previously seen examples as a fresh holdout. Review proposal/repair.json.",
+            "Rebuild both training data and evaluation suites before any new evaluation.",
+        ]
+    if (folder / "gate.json").exists():
+        gate = read("gate.json")
+        lines += ["", "## Evidence", "",
+                  "Cells show baseline → candidate. Open evidence.html locally for missing and blocked IDs.",
+                  f"Required metrics failing: {', '.join(gate['failed_metrics']) or 'none'}.",
+                  "", "| Turn | Target | History | Retrieval | Available | Answer |",
+                  "| ---: | --- | --- | --- | --- | --- |"]
+        probes = [q for q in read("suite.json") if "probe" in q]
+        before = read("recent.json")["results"]
+        after = read(config["candidate"] + ".json")["results"]
+        for i, (q, a, b) in enumerate(zip(probes, before, after), 1):
+            target = "fixed"
+            if "copy" in q:
+                target = "reply " + q["copy"].split("-")[1]
+            cells = [f"{a[k]['status']} → {b[k]['status']}" for k in METRICS]
+            lines.append(f"| {i} | {target} | " + " | ".join(cells) + " |")
+        if config["trajectory"]:
+            lines += ["", "Copy checks compare with each policy's own earlier reply. "
+                      "An incorrect answer can be repeated faithfully. Inspect fixed targets too."]
+    if code == 0:
+        lines += ["", "## Review", "",
+                  "Mask allowlist, strict projection and independent metrics-v1 check passed.",
+                  "Check the review directory manually. Keep this report and all raw files private."]
+    else:
+        lines += ["", "Review packet withheld."]
+    return "\n".join(lines) + "\n"
