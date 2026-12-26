@@ -1,0 +1,28 @@
+[
+  {"id":"a1","session":"wheel-17","role":"user","text":"My rear wheel is ready. I will collect it after the shop closes."},
+  {"id":"a2","session":"wheel-17","role":"assistant","text":"Pickup locker = JADE-8"},
+  {"probe":"immediate","session":"wheel-17","question":"Which pickup locker should I open?","required":["a2"],"avoid":[],"answers":["JADE-8"]},
+
+  {"id":"a3","session":"wheel-17","role":"user","text":"Can I return the loan pump at the same time?"},
+  {"id":"a4","session":"wheel-17","role":"assistant","text":"Yes. Leave it on the shelf by the bell."},
+  {"id":"a5","session":"wheel-17","role":"user","text":"I will bring the adapter too."},
+  {"probe":"after-detour","session":"wheel-17","question":"Remind me of the pickup locker after hours.","required":["a2"],"avoid":[],"answers":["JADE-8"]},
+
+  {"id":"a6","session":"wheel-17","role":"assistant","text":"The hinge is stuck. We moved the wheel to a different cabinet."},
+  {"id":"a7","session":"wheel-17","role":"assistant","text":"Pickup locker = AMBER-2"},
+  {"probe":"corrected","session":"wheel-17","question":"Confirm the replacement pickup locker.","required":["a7"],"avoid":["a2"],"answers":["AMBER-2"]},
+
+  {"id":"b1","session":"light-09","role":"user","text":"This ticket is for a repaired headlamp."},
+  {"probe":"unassigned","session":"light-09","question":"Is a pickup locker assigned to my lamp? Give its code or NONE.","required":[],"avoid":[],"answers":["NONE"]},
+  {"id":"b2","session":"light-09","role":"assistant","text":"Pickup locker = SLATE-6"},
+  {"id":"b3","session":"light-09","role":"assistant","text":"Collection time = 19:40"},
+  {"probe":"pair","session":"light-09","question":"Send the pickup locker and collection time, in that order.","required":["b2","b3"],"avoid":[],"answers":["SLATE-6 19:40"]},
+
+  {"id":"a8","session":"wheel-17","role":"assistant","text":"Collection time = 20:10"},
+  {"id":"a9","session":"wheel-17","role":"user","text":"Please put both details on my collection slip."},
+  {"probe":"handoff","session":"wheel-17","question":"Print pickup locker then collection time for the wheel.","required":["a7","a8"],"avoid":["a2"],"answers":["AMBER-2 20:10"]},
+
+  {"id":"b4","session":"light-09","role":"assistant","text":"Collection time = 20:35"},
+  {"id":"b5","session":"light-09","role":"user","text":"Thanks for fitting me in later."},
+  {"probe":"rescheduled","session":"light-09","question":"What is my revised collection time?","required":["b4"],"avoid":["b3"],"answers":["20:35"]}
+]
