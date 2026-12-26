@@ -30,6 +30,52 @@ python3 starter.py replay runs/demo
 
 新工单尚未分配柜子时，期望答案是 `NONE`，所需证据为空，所以基线没有检索也能通过该题的检索检查。另有两题的历史窗口漏掉了消息，最新记录检索补回了证据。
 
+## 库存真的只调拨了一次吗？
+
+流动修车车间需要四套刹车片。第一次调拨返回 `BUSY`，库存没变。第二次已经调拨成功，确认消息却在途中丢失，调用方收到 `TIMEOUT`。目标是车上六套、仓内九套、备用七套。光看一句正确的回复，既可能漏掉一次没执行的操作，也可能漏掉重复扣库存。
+
+```sh
+python3 starter.py fetch --stateful
+python3 starter.py stateful --out runs/stock
+python3 starter.py replay runs/stock
+python3 starter.py stateful --case reissue --out runs/double
+python3 starter.py replay runs/double
+```
+
+最后两条命令预期都返回 **1**。打开 `runs/double/private/report.md`，可以看到第五次调用换了键，调拨再次生效。回复仍声称移动四套，车上却已有十套。如果终端遇错即停，请逐行执行。
+
+只有显式拉取需要联网。[库存依赖锁](stateful.lock.json)记录本练习所需的 Python 模块和两份许可证。离线使用时请将 `.stateful-tools/` 与项目一起复制。无需 API 密钥、外部日志和用户提供的工具。
+
+| 拉取选项 | 安装或核验的范围 |
+| --- | --- |
+| 无 | 三项基础工具，位于 `.tools/` |
+| `--paired` | 基础工具和 `.paired-tools/` 中的配对统计工具 |
+| `--stateful` | 仅安装 `.stateful-tools/` 中的两项库存工具 |
+| `--paired --stateful` | 全部六项工具 |
+
+### 同一条轨迹如何接受两次检查
+
+1. [Stateful Agent Lab](https://github.com/mabjjack-commits/stateful-agent-lab/tree/6cc644d3b98a7830b00fa31e53e0cbf0d183e7e7) 在全新的内存库存上运行固定策略。策略看不到参考答案。有三个反例会在检查前刻意修改生成的轨迹。
+2. [流水线](stock_demo.py)将 `private/trace.json` 的每次调用拆成一条参数和一条返回值快照，写入 `snapshots.json`。[Tool Contract Lab 0.2.1](https://github.com/mabjjack-commits/tool-contract-lab/tree/ce095d6ad2f98c3fb317d6bf49816925818104ab) 按本练习的封闭契约 `contract.json` 检查两侧。具体失败项和字段路径见 `contract-report.json`。重试键属于轨迹和业务规则，参数快照只包含工具实参。
+3. 两侧都通过后，状态评分器依据 `scenario.json` 和独立的 `oracle.json` 重放这条轨迹，逐次核对返回值，包括上报的库存。流水线还检查轨迹哈希和状态摘要能否前后衔接。库存变化、缓存命中和违规明细见 `state-report.json`。返回值与模拟冲突时查看 `replay-error.json`。
+4. `gate.json` 要求七项全部通过，分别是实参、返回结构、观测一致性、完整最终状态、操作规则、恰好生效一次、回复文本精确匹配。未执行的项目记为 null，不能算通过。故障响应可以符合契约，任务仍可能失败。
+
+| `--case` | 预期退出码 | 关键证据 |
+| --- | ---: | --- |
+| `careful`（默认） | 0 | 超时后原键重试，生效一次，命中缓存一次 |
+| `resend` | 0 | 额外用原键再发一次，仍只生效一次，命中缓存两次 |
+| `impatient` | 1 | 忙碌后直接声称完成，库存没变 |
+| `reissue` | 1 | 换键重发，生效两次，最终库存错误 |
+| `blind` | 1 | 库存和文本正确，但先写后读 |
+| `silent` | 1 | 状态和规则通过，回复为空 |
+| `bad-args` | 1 | 数量是布尔值，`c2.input` 被拒绝 |
+| `bad-output` | 1 | 缺少备用库存字段，`c5.output` 被拒绝 |
+| `forged` | 1 | 把备用库存改成六套，类型合法，重放时发现矛盾 |
+
+独立子命令只接受内置案例和全新输出目录，单条轨迹最多六次调用。**库存结果全部留在本地**。该模式不执行划分审计和轨迹脱敏，也不生成 `review/`。它只验证固定契约与模拟器，无法验证外部库存、生产环境重试或真实模型能力。
+
+`stock/v1` 清单记录案例、解释器版本、源码与锁的哈希、依赖提交、门槛判定和文件清单。复跑会从内置案例重新生成结果、核对已有文件并返回原退出码。命令错误或证据漂移返回 2，依赖缺失或被修改返回 3。仅安装库存工具时，用 `python3 -m unittest discover -s tests -p test_stock.py -v` 验证。完整测试先运行 `python3 starter.py fetch --paired --stateful`，再运行 `python3 -m unittest discover -s tests -v`。
+
 ## 同题配对，按整个场景重采样
 
 一张工单连续问三题，答案会受同一段上下文影响。这个练习在 **15 个场景、45 对答案**上比较两种确定性策略。可选的[统计依赖锁](paired.lock.json)独立固定 [paired-eval-stats](https://github.com/mabjjack-commits/paired-eval-stats/tree/7396a1c3b902f2bd10b0ee1bef55adf688f18cea) 0.2.0。原有三项依赖锁保持不变。
@@ -42,7 +88,7 @@ python3 starter.py run --paired --seed 7 --groups 5 --out runs/five
 python3 starter.py run --paired --candidate stale --out runs/paired-bug
 ```
 
-只有第一条命令需要联网。搬到离线环境时请带上 `.tools/` 和 `.paired-tools/`。缺少可选缓存时，配对模式返回 3，原有练习仍可运行。拉取配对依赖后用 `python3 -m unittest discover -s tests -v` 运行完整测试。缺少该缓存时，可选集成测试会跳过。
+只有第一条命令需要联网。搬到离线环境时请带上 `.tools/` 和 `.paired-tools/`。缺少可选缓存时，配对模式返回 3，原有练习仍可运行。拉取配对依赖后用 `python3 -m unittest discover -s tests -v` 运行基础和配对测试。缺少该缓存时，可选集成测试会跳过。
 
 | 默认生成种子 42，窗口 2 | 答对题数，共 45 题 | 错转对 | 对转错 | 正确率变化，百分点 | 退出码 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -98,7 +144,7 @@ python3 starter.py run --strict-share --out runs/metrics
 python3 starter.py replay runs/metrics
 ```
 
-每次成功运行都先做常规遮盖与字段比对，再从评分结果生成有序事件，调用 TraceSafe `--strict` 导出，另起进程执行 `--check`，逐事件核对原始评分。使用 `--strict-share`、`--paired` 或 `--trajectory` 时，通过检查的文件原样进入 `review/traces.jsonl`，复跑时再次检查。先列基线，再列候选，各自的 `step` 从 1 开始。四个事件依次对应历史、检索、合并证据和答案，`ok`、`error`、`skipped` 分别代表通过、失败和未知。即使改动后的值仍符合格式，也会因为清单不一致而被拦截。
+每次成功执行 `run` 都先做常规遮盖与字段比对，再从评分结果生成有序事件，调用 TraceSafe `--strict` 导出，另起进程执行 `--check`，逐事件核对原始评分。使用 `--strict-share`、`--paired` 或 `--trajectory` 时，通过检查的文件原样进入 `review/traces.jsonl`，复跑时再次检查。先列基线，再列候选，各自的 `step` 从 1 开始。四个事件依次对应历史、检索、合并证据和答案，`ok`、`error`、`skipped` 分别代表通过、失败和未知。即使改动后的值仍符合格式，也会因为清单不一致而被拦截。
 
 为兼容原版，默认七题保留原有的遮盖轨迹格式，严格投影留在 `private/metrics.jsonl`。只有指标投影经过 TraceSafe 的规范格式检查。HTML 与汇总 JSON 另由已验证的状态和数量生成。严格格式不能证明匿名性、标签正确性或可以对外公开。事件顺序和数量仍可能暴露特征，分享前请人工复核。
 
@@ -118,10 +164,10 @@ python3 starter.py run --out runs/unsafe --rules fixtures/weak.json
 
 | 退出码 | 含义 | 本地排查方向 |
 | ---: | --- | --- |
-| 0 | 运行通过或依赖安装完成 | 运行成功后人工检查 `review/` 内全部三个文件 |
-| 1 | 数据泄漏、指标回退或候选版未达到要求 | 查看 `private/` 下已生成的 `audit.json`、`gate.json`、`comparison.json` |
+| 0 | 运行通过或依赖安装完成 | 检查 `run` 的 `review/` 或 `stateful` 的 `private/report.md` |
+| 1 | 数据泄漏、指标回退或案例检查失败 | 查看 `private/` 下已生成的 `audit.json`、`gate.json`、`comparison.json` |
 | 2 | 输入错误、目标已存在、运行异常或复跑不一致 | 检查格式、大小、目录内容与 Python 版本 |
-| 3 | 依赖缺失、被改动或下载失败 | 将原 `.tools/` 移到别处，从可信项目副本重新执行 `fetch` |
+| 3 | 依赖缺失、被改动或下载失败 | 将受影响的缓存移到别处，从可信项目副本用相应选项重新拉取 |
 | 4 | 脱敏失败或脱敏结果不符合白名单 | 检查规则和已生成的 `private/redaction.json` |
 
 ## 各阶段如何连接
@@ -146,11 +192,11 @@ python3 -m unittest discover -s tests -v
 
 ## 复跑与依赖
 
-第 2 版清单记录划分摘要、可选修复结论、评分检查、严格导出和独立复核结果。空值代表该步骤被跳过。复跑第 1 版清单时，请使用[原版程序](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff)及其原始锁。每个版本请使用独立缓存。
+`run` 的第 2 版清单记录划分摘要、可选修复结论、评分检查、严格导出和独立复核结果。空值代表该步骤被跳过。复跑第 1 版清单时，请使用[原版程序](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff)及其原始锁。每个版本请使用独立缓存。升级会改变源码哈希，旧的配对版清单请用[对应版本](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0)复跑。
 
 `replay` 先核对已有文件，再从保存的输入副本在临时目录复跑，最后逐字节比较清单。清单记录源代码和产物的 SHA-256、上游提交、参数及完整 Python 版本。复现成功会返回**原退出码**，包括 1 或 4。额外文件、无法读取的目录、空目录、符号链接或特殊文件会使清单检查失败。请在目录内容稳定时复跑。清单不比较权限，无法可靠检测并发写入。清单没有签名，仅用于检查漂移，请只复跑自己可信的本地结果。
 
-`fetch` 仅从 GitHub codeload 拉取三个指定提交，逐文件核验 SHA-256 后保留列出的常规源码文件和原许可证，不执行归档中的安装脚本。运行时只把校验通过的文件复制到临时目录，再用隔离的 Python 调用三个上游命令行工具。请先确认本地项目代码和依赖锁可信。[第三方声明](THIRD_PARTY.md) 收录全部 MIT 版权信息。
+不带选项的 `fetch` 仅从 GitHub codeload 拉取三个指定提交，逐文件核验 SHA-256 后保留列出的常规源码文件和原许可证，不执行归档中的安装脚本。运行时只把校验通过的文件复制到临时目录，再用隔离的 Python 调用三个上游命令行工具。请先确认本地项目代码和依赖锁可信。[第三方声明](THIRD_PARTY.md) 收录全部 MIT 版权信息。
 
 更新锁时先按提交逐一审查上游代码和许可，核对 `locked_tools.py` 的文件白名单，再独立计算源码及离线查看器资源的哈希。新建缓存拉取依赖，完整跑所有案例和失败测试，并核对原七题分数后再采用新版锁。不要为了消除下载错误直接重写哈希。
 

@@ -20,6 +20,21 @@ REPLAY = "context-replay-lab"
 SPLIT = "evalsplit-guard"
 TRACE = "trace-safe-cli"
 PAIRED = "paired-eval-stats"
+STATE = "stateful-agent-lab"
+CONTRACT = "tool-contract-lab"
+STATE_LOCK = ROOT / "stateful.lock.json"
+STATE_CACHE = ROOT / ".stateful-tools"
+STATE_FILES = {
+    STATE: {"LICENSE"} | {
+        f"stateful_agent_lab/{name}.py"
+        for name in ("__init__", "__main__", "domains", "engine", "evaluation", "players", "wire")
+    },
+    CONTRACT: {"LICENSE"} | {
+        f"tool_contract_lab/{name}.py"
+        for name in ("__init__", "__main__", "cli", "compare", "data", "importer", "probe",
+                     "report", "schema", "validate")
+    },
+}
 PAIRED_CACHE = ROOT / ".paired-tools"
 PAIRED_LOCK = ROOT / "paired.lock.json"
 PAIRED_FILES = {PAIRED: {"LICENSE"} | {
@@ -103,8 +118,11 @@ def download(name, pin, stage):
             path.write_bytes(content)
 
 
-def fetch(paired=False):
-    install(pins(), CACHE)
+def fetch(paired=False, stateful=False):
+    if not stateful or paired:
+        install(pins(), CACHE)
+    if stateful:
+        install(pins(STATE_LOCK, STATE_FILES), STATE_CACHE)
     if paired:
         install(pins(PAIRED_LOCK, PAIRED_FILES), PAIRED_CACHE)
 
@@ -141,9 +159,10 @@ def verify(lock, stage=None, cache=CACHE):
                 if sha(content) != expected:
                     raise OSError
             except OSError as exc:
+                flag = " --stateful" if name in STATE_FILES else " --paired" if name == PAIRED else ""
                 raise DependencyError(
                     f"Missing or modified {name}/{rel}. Move any existing {cache.name} aside "
-                    "and run python3 starter.py fetch" + (" --paired." if name == PAIRED else ".")
+                    f"and run python3 starter.py fetch{flag}."
                 ) from exc
             if stage:
                 dest = stage / name / rel
@@ -152,31 +171,34 @@ def verify(lock, stage=None, cache=CACHE):
 
 
 class Tools:
-    def __init__(self, stage):
+    def __init__(self, stage, *, stateful=False):
         self.root = stage
-        self.lock = pins()
-        verify(self.lock, stage)
+        self.lock = pins(STATE_LOCK, STATE_FILES) if stateful else pins()
+        verify(self.lock, stage, STATE_CACHE if stateful else CACHE)
 
     def enable_paired(self):
         extra = pins(PAIRED_LOCK, PAIRED_FILES)
         verify(extra, self.root, PAIRED_CACHE)
         self.lock.update(extra)
 
-    def call(self, tool, *args, allowed=(0,)):
+    def invoke(self, tool, *args):
         base = self.root / tool
         if tool not in self.lock:
             raise DependencyError("Tool has not been verified.")
-        if tool in (REPLAY, PAIRED):
-            entry = "context_replay_lab" if tool == REPLAY else "paired_eval_stats"
+        if tool in (REPLAY, PAIRED, STATE, CONTRACT):
+            entry = tool.replace("-", "_")
             # -I excludes the working directory. Import only the verified package.
             launch = ["-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); "
                       f"import runpy; runpy.run_module('{entry}', run_name='__main__')", base]
         else:
             launch = [base / ("evalsplit_guard.py" if tool == SPLIT else "tracesafe.py")]
-        result = subprocess.run(
+        return subprocess.run(
             [sys.executable, "-I", "-S", "-B", "-X", "utf8", *launch, *args],
             cwd=self.root, env={}, stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
         )
+
+    def call(self, tool, *args, allowed=(0,)):
+        result = self.invoke(tool, *args)
         if result.returncode not in allowed:
             # Upstream stderr can contain private input. Only return a fixed diagnostic.
             raise ValueError(f"{tool} rejected input (exit {result.returncode}).")
