@@ -32,6 +32,36 @@ Open `runs/demo/review/report.html` locally. The last row shows how many probes 
 
 The unassigned ticket needs no evidence and expects `NONE`. That explains the one retrieval pass with an empty retrieval list. History can fail even when retrieval repairs the answer.
 
+## Can I upgrade the seven tools together?
+
+**The proposed set is blocked.** A passing tutorial covers the default locks only. In this comparison the Paired CLI still gives the same 45-pair result and the same decision in both directions. Its `tool_version` changed from `0.2.0` to `0.3.0`. The existing [consumer](paired_demo.py) explicitly requires `0.2.0`, so the paired exercise cannot finish. Keep the defaults for historical replay.
+
+Inspect [the proposed pins](candidate.lock.json), [MIT notices](THIRD_PARTY.md) and [checker](upgrade_check.py) first. Use a trusted, writable checkout with unchanged synthetic fixtures. Only the first command uses the network. Run each check separately if your shell stops on errors.
+
+```sh
+python3 upgrade_check.py fetch
+python3 upgrade_check.py check
+python3 upgrade_check.py check --json
+```
+
+The dedicated fetch copies both fixed sets into `.upgrade-cache/{baseline,candidate}`. It verifies the five lock digests before any request and the selected source files and original MIT licenses against SHA-256. Both sides have identical license bytes. An existing cache is verified in place and never repaired. Move a damaged cache aside before fetching again. Neither command follows HEAD, changes the four default locks, uses the normal caches, or reads old runs. No candidate report is promoted to a replay manifest.
+
+| CLI | Baseline → candidate | Fixed probes and expected exits on both sides | Contract |
+|---|---|---|---|
+| Context Replay | `e10507f → e197bf5` | Score 0, current comparison 0, stale comparison 1 | Compatible |
+| EvalSplit | `aac2d86 → 3b4c086` | Clean 0, leaked split 1 | Compatible |
+| TraceSafe | `d9689f8 → af5d968` | Canonical metrics 0, added space 5 | Compatible |
+| Paired | `7396a1c → d4932fd` | Forward 0, reversed 1 | **Incompatible version** |
+| Tool Contract | `ce095d6 → 01b665c` | Valid 0, bad argument 1 | Compatible |
+| Stateful | `6cc644d → 84632af` | One transfer 0, duplicate effect 1 | Compatible |
+| Judge | `e567153 → e567153` | Complete 0, reject missing 2 | Unchanged control |
+
+Each offline check revalidates and stages only locked files in a disposable directory. The 15 paired CLI probes use the same baseline-generated inputs. Ten exercises also run the existing Starter consumers against both sets, including trajectory feedback, a separate split repair and the missing-ratings exercise with dropping enabled. Nine exercise decisions and gate digests match. The paired consumer rejects the report before producing a gate. Its exit is recorded as `null` so it cannot be confused with the upstream CLI exit.
+
+- Exit **0** requires matching tested contracts and decisions. Exit **1** blocks an incompatible proposal, including the current one. Exit **2** means invalid usage or untested evidence, such as a missing cache, digest mismatch, timeout or failed baseline. A failed preflight leaves all tools untested. Fetch success only verifies files.
+- `starter-upgrade/v1` JSON includes full commits, source inventory digests, license hashes, per-case exits, selected schema and result fields, and the first difference in probe order. Arrays, objects and exercise decisions are compared by SHA-256 of sorted compact JSON. Unused fields, presentation, other subcommands, arbitrary combinations and real model behavior are outside this check.
+- Run `python3 -m unittest discover -s tests -p test_upgrade.py -v` after the dedicated fetch. The [manual workflow](.github/workflows/upgrade-check.yml) propagates the gate exit, so this candidate fails that workflow even when the checker tests pass. Normal CI does not download the proposal. Future proposals need a reviewed lock and digest change, new expectations and a fresh comparison. Never change historical manifests to bypass version checks.
+
 ## Decide whether a set of runs can pass together
 
 Suppose a change to the repair desk is ready for review. The latest policy passed, a stale policy regressed and the third report was edited. A single `replay` checks one directory. [The batch reviewer](review_runs.py) replays **every explicitly listed directory** and accepts the batch only if every run is verified and passed. It works with existing [b3ac71f](https://github.com/mabjjack-commits/agent-eval-starter/tree/b3ac71f013a69fa49b9e857a95d3d070986f430a) runs because the original runner and its source hashes are unchanged.
