@@ -18,7 +18,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch and verify pinned sources
-        run: python3 starter.py fetch --paired
+        run: |
+          python3 starter.py fetch
+          test ! -e .paired-tools
+          test ! -e .stateful-tools
+          python3 starter.py fetch --paired
+          test ! -e .stateful-tools
       - name: Run synthetic exercise and verify its manifest
         run: |
           python3 starter.py run --out runs/ci
@@ -31,5 +36,16 @@ jobs:
         run: |
           python3 starter.py run --paired --out runs/paired
           python3 starter.py replay runs/paired
+      - name: Check the transfer trace and duplicate write control
+        run: |
+          python3 starter.py fetch --stateful
+          python3 starter.py stateful --out runs/stock
+          python3 starter.py replay runs/stock
+          status=0
+          python3 starter.py stateful --case reissue --out runs/double || status=$?
+          test "$status" -eq 1
+          status=0
+          python3 starter.py replay runs/double || status=$?
+          test "$status" -eq 1
       - name: Test positive and negative paths
         run: python3 -m unittest discover -s tests -v
