@@ -1,5 +1,7 @@
 # Agent Eval Starter
 
+**一份可复验的集成教程。** 用合成任务串起数据划分检查、回放、评分和分享前复核。各项可选练习分别演示一种故障。分数只描述脚本行为，不能衡量真实模型能力。
+
 [English](README.md) · MIT · Python 标准库 · 无需 API 密钥
 
 夜间取车前，修车师傅把轮组从 JADE-8 换到了 AMBER-2。助手明明还能看到更正消息，却因为查到了旧记录，让人走错了柜子。**问题出在历史保留、检索，还是最终回答？** 这条流水线复现两张穿插出现的工单，逐题核对证据，并在分享前检查脱敏结果。
@@ -29,6 +31,28 @@ python3 starter.py replay runs/demo
 | stale，错误地优先采用旧记录 | 5/7 | 4/7 | 6/7 | 4/7 | 2 |
 
 新工单尚未分配柜子时，期望答案是 `NONE`，所需证据为空，所以基线没有检索也能通过该题的检索检查。另有两题的历史窗口漏掉了消息，最新记录检索补回了证据。
+
+## 按问题选择练习
+
+| 想弄清的问题 | 拉取对应依赖后的子命令 | 可以单独使用的工具 |
+| --- | --- | --- |
+| 问题出在划分、记忆还是脱敏？ | `run` 或 `run --trajectory` | EvalSplit Guard、Context Replay Lab、TraceSafe |
+| 两个策略在同一批题上表现有何差异？ | `run --paired` | Paired Eval Stats |
+| 参数合法的操作是否只执行了一次？ | `stateful` | Tool Contract Lab、Stateful Agent Lab |
+| 两位评审会不会一致地给出错误答案？ | `judges` | Judge Agreement Lab |
+
+每个练习都要用 `--out` 指定新目录。可以按需单独使用[锁定版本的工具](THIRD_PARTY.md)。练习通过仅说明这套合成样例在指定提交下得到了预期结果。
+
+### 确保只选择一个待测策略
+
+每个选项都要写全名，且**最多出现一次**，包括开关、`--out` 和 `--case`。`--candidate stale` 与 `--candidate=stale` 都有效，省略时采用 `latest`。重复指定（包括同值）、缩写或混用互斥模式均在检查依赖和创建输出前返回 **2**。帮助命令单独调用，例如 `python3 starter.py run --help`。`replay` 只接受一个目录。
+
+```sh
+python3 starter.py run --out runs/regression --candidate stale
+python3 starter.py run --out runs/conflict --candidate stale --candidate=latest
+```
+
+请分别执行。第一条发现两项回退，返回 **1**。第二条无论调换顺序与否都返回 **2**，不会创建目录。比较策略时请分开运行。`--paired` 不能与 `--suite` 或 `--trajectory` 同用，`--seed` 和 `--groups` 需要 `--paired`。不同的拉取开关仍可组合，`--strict-share` 可以与配对或连续轨迹模式同用。
 
 ## 两位评审意见一致，为什么还会一起答错？
 
@@ -223,6 +247,8 @@ python3 -m unittest discover -s tests -v
 - 独立模式每个输入文件最多 512 KiB，套件最多 512 个事件，含 1 至 64 道题。导出的请求最多 2 MiB。上游还限制脱敏规则为 64 KiB、轨迹为 8 MiB。请使用不带字节顺序标记的 UTF-8 JSON。其他编码、空训练行和非字符串训练字段会被拒绝。普通对话可使用中文等 Unicode 文本。结构化事实只接受 ASCII 字符，忽略大小写时也遵守此限制。输入异常时可能留下不完整的本地目录。
 
 ## 复跑与依赖
+
+从 [c4ab41c](https://github.com/mabjjack-commits/agent-eval-starter/tree/c4ab41cd7462f7a0712c733f96bb0fd84f579c3a) 生成的清单，请用该提交和原来的 Python 版本复跑。此次命令行修复改变了 `starter.py` 的哈希，旧清单仍绑定原源码。请勿改写哈希来强行通过。
 
 `run` 的第 2 版清单记录划分摘要、可选修复结论、评分检查、严格导出和独立复核结果。空值代表该步骤被跳过。复跑第 1 版清单时，请使用[原版程序](https://github.com/mabjjack-commits/agent-eval-starter/tree/1efaad8ae994e1b41e4170621ba16aee6533bcff)及其原始锁。每个版本请使用独立缓存。升级会改变源码哈希，旧的配对版清单请用[对应版本](https://github.com/mabjjack-commits/agent-eval-starter/tree/8ec47226cf28f0d8acd24d903a2f4f942c7ef8e0)复跑。原库存版清单请用[对应提交](https://github.com/mabjjack-commits/agent-eval-starter/tree/b4dbd8787ead0eac8d4d68cb6161c84df416868f)复跑。
 

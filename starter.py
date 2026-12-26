@@ -1,4 +1,4 @@
-"""Local synthetic regression pipeline for after-hours bike repairs."""
+"""Reproducible integration tutorial with synthetic bike workshop tasks."""
 
 import argparse
 import json
@@ -15,49 +15,90 @@ from pipeline import CANDIDATES, InputError, execute, read, replay, unique
 PANELS = ("calibrated", "shared", "split", "missing", "constant", "single")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+class Once(argparse.Action):
+    """Track occurrences separately from values, including explicit defaults and zero."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        seen = vars(namespace).setdefault("_specified", set())
+        if self.dest in seen:
+            raise argparse.ArgumentError(self, "specify this option only once")
+        seen.add(self.dest)
+        setattr(namespace, self.dest, True if self.nargs == 0 else values)
+
+
+class Command(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs, allow_abbrev=False, add_help=False)
+        # argparse's normal help action exits 0 even on an otherwise invalid invocation.
+        self.add_argument("-h", "--help", action="store_true", default=argparse.SUPPRESS,
+                          help="show help for this command alone")
+
+    def option(self, name, **kwargs):
+        self.add_argument(name, action=Once, **kwargs)
+
+    def flag(self, name, **kwargs):
+        self.option(name, nargs=0, default=False, **kwargs)
+
+
+def parse_cli(argv):
+    parser = Command(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    install = commands.add_parser("fetch", allow_abbrev=False, help="download and verify pinned sources once")
-    install.add_argument("--paired", action="store_true", help="include grouped comparison tools")
-    install.add_argument("--stateful", action="store_true",
-                         help="include the stock tools (alone if no other flags)")
-    install.add_argument("--judges", action="store_true",
-                         help="include Judge Agreement Lab (alone if no other flags)")
-    panel = commands.add_parser("judges", allow_abbrev=False,
+    install = commands.add_parser("fetch", help="download and verify pinned sources once")
+    install.flag("--paired", help="include grouped comparison tools")
+    install.flag("--stateful", help="include the stock tools (alone if no other flags)")
+    install.flag("--judges", help="include Judge Agreement Lab (alone if no other flags)")
+    panel = commands.add_parser("judges",
                                 help="compare two scripted reviewers against a synthetic answer key")
-    panel.add_argument("--out", type=Path, required=True, help="new private output directory")
-    panel.add_argument("--case", action="append", choices=(*PANELS, "all"),
-                       help="one panel (default calibrated) or all panels, including failures")
-    episode = commands.add_parser("stateful", allow_abbrev=False,
-                                help="verify one built-in stock transfer and its tool contract")
-    episode.add_argument("--out", type=Path, required=True, help="new private output directory")
-    episode.add_argument("--case", action="append",
-                       choices=("careful", "resend", "impatient", "reissue", "blind", "silent",
-                                "bad-args", "bad-output", "forged"))
+    panel.option("--out", type=Path, required=True, help="new private output directory")
+    panel.option("--case", default="calibrated", choices=(*PANELS, "all"),
+                 help="one panel (default calibrated) or all panels, including failures")
+    episode = commands.add_parser("stateful",
+                                  help="verify one built-in stock transfer and its tool contract")
+    episode.option("--out", type=Path, required=True, help="new private output directory")
+    episode.option("--case", default="careful",
+                   choices=("careful", "resend", "impatient", "reissue", "blind", "silent",
+                            "bad-args", "bad-output", "forged"))
     run = commands.add_parser("run", help="audit, score, compare and screen offline")
-    run.add_argument("--out", type=Path, required=True, help="new output directory")
-    run.add_argument("--train", type=Path, default=ROOT / "fixtures/train.jsonl")
-    run.add_argument("--suite", type=Path, help="override the selected demo suite")
-    run.add_argument("--paired", action="store_true", help="compare identical synthetic questions in blocks")
-    run.add_argument("--groups", type=int, choices=(5, 10, 15, 20), help="paired blocks (default 15)")
-    run.add_argument("--seed", type=int, help="paired scenario seed (default 42)")
-    run.add_argument("--trajectory", action="store_true",
-                     help="feed each reply back into the next same-ticket request")
-    run.add_argument("--strict-share", action="store_true",
-                     help="write canonical metrics-v1 traces (automatic for --trajectory and --paired)")
-    run.add_argument("--propose-repair", action="store_true",
-                     help="on leakage, write a separate split proposal and still stop")
-    run.add_argument("--rules", type=Path, default=ROOT / "fixtures/redact.json")
-    run.add_argument("--candidate", choices=CANDIDATES, default="latest")
-    run.add_argument("--window", type=int, default=2, help="recent messages, 0..512 or 0..320 in trajectory mode")
+    run.option("--out", type=Path, required=True, help="new output directory")
+    run.option("--train", type=Path, default=ROOT / "fixtures/train.jsonl")
+    run.option("--suite", type=Path, help="override the selected demo suite")
+    run.flag("--paired", help="compare identical synthetic questions in blocks")
+    run.option("--groups", type=int, choices=(5, 10, 15, 20), help="paired blocks (default 15)")
+    run.option("--seed", type=int, help="paired scenario seed (default 42)")
+    run.flag("--trajectory",
+             help="feed each reply back into the next same-ticket request")
+    run.flag("--strict-share",
+             help="write canonical metrics-v1 traces (automatic for --trajectory and --paired)")
+    run.flag("--propose-repair",
+             help="on leakage, write a separate split proposal and still stop")
+    run.option("--rules", type=Path, default=ROOT / "fixtures/redact.json")
+    run.option("--candidate", choices=CANDIDATES, default="latest")
+    run.option("--window", type=int, default=2, help="recent messages, 0..512 or 0..320 in trajectory mode")
     check = commands.add_parser("replay", help="verify and rerun an existing local manifest")
     check.add_argument("directory", type=Path)
-    args = parser.parse_args()
-    if args.action in ("stateful", "judges"):
-        if args.case and len(args.case) > 1:
-            parser.error("Use exactly one case per run.")
-        args.case = args.case[0] if args.case else ("careful" if args.action == "stateful" else "calibrated")
+    if argv and argv[-1] in ("-h", "--help"):
+        target = parser if len(argv) == 1 else commands.choices.get(argv[0])
+        if len(argv) <= 2 and target is not None:
+            target.print_help()
+            target.exit()
+    args = parser.parse_args(argv)
+    if hasattr(args, "help"):
+        parser.error("Request help separately from an operation.")
+    if args.action == "run":
+        if args.paired and (args.suite is not None or args.trajectory):
+            run.error("--paired cannot be combined with --suite or --trajectory.")
+        if not args.paired and (args.groups is not None or args.seed is not None):
+            run.error("--groups and --seed require --paired.")
+        limit = 320 if args.trajectory else 512
+        if not 0 <= args.window <= limit:
+            run.error(f"--window must be between 0 and {limit}.")
+        if args.seed is not None and not 0 <= args.seed < 2**32:
+            run.error("--seed must be between 0 and 4294967295.")
+    return args
+
+
+def main():
+    args = parse_cli(sys.argv[1:])
     os.umask(0o077)
     try:
         if args.action == "fetch":
@@ -96,12 +137,8 @@ def main():
                           "trajectory": args.trajectory, "propose_repair": args.propose_repair,
                           "strict_share": args.trajectory or args.strict_share or args.paired}
                 if args.paired:
-                    if args.suite or args.trajectory:
-                        raise InputError("Paired runs require generated, fixed questions.")
                     suite = None
                     config.update(groups=args.groups or 15, seed=42 if args.seed is None else args.seed)
-                elif args.groups is not None or args.seed is not None:
-                    raise InputError("--groups and --seed require --paired.")
                 code, msg = execute(tools, args.out.absolute(), (args.train, suite, args.rules), config)
             else:
                 code, msg = replay(tools, args.directory.absolute())
