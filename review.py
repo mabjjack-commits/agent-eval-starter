@@ -66,6 +66,39 @@ def summary(audit, runs, diff, redaction, window):
     }
 
 
+def paired_notes(data):
+    table, band = data["table"], data["interval_95"]
+    observed = (f"{data['pairs']} matched answers in {data['groups']} scenarios. "
+                f"Candidate minus recent {100 * data['delta']:+.2f} percentage points. "
+                f"{table['fail_pass']} gained, {table['pass_fail']} lost.")
+    if band is None:
+        uncertainty = "Interval withheld because fewer than 10 scenarios were generated."
+    else:
+        uncertainty = (f"Exploratory 95% whole-scenario percentile range "
+                       f"[{100 * band[0]:+.2f}, {100 * band[1]:+.2f}] percentage points "
+                       f"({data['replicates']} draws, seed {data['bootstrap_seed']}). "
+                       "Fewer than 30 blocks. Coverage may be poor.")
+        if band[0] == band[1]:
+            uncertainty += " The range collapsed. This does not imply certainty."
+    caution = ("The sampling model assumes independent scenarios. Three answers per scenario share context. Repeated templates and synthetic inputs "
+               "limit interpretation. No p-value or interval controls the regression gate.")
+    verdict = "passed" if data["observed_gate"]["passed"] else "failed"
+    policy = (f"Observed pass rate must stay level or improve. Aggregate check {verdict}. "
+              "Individual regressions still block review.")
+    return [observed, policy, uncertainty, caution]
+
+
+def paired_panel(data):
+    notes = "".join(f"<p>{escape(line)}</p>" for line in paired_notes(data))
+    rows = "".join(f"<tr><th scope='row'>{escape(name)}</th><td>{row['pairs']}</td>"
+                   f"<td>{row['baseline']}</td><td>{row['candidate']}</td></tr>"
+                   for name, row in data["family_counts"].items())
+    return (f"<h2>Paired answer changes</h2>{notes}"
+            "<section><table><thead><tr><th>Family</th><th>Pairs</th><th>Recent passes</th>"
+            f"<th>Candidate passes</th></tr></thead><tbody>{rows}</tbody></table></section>"
+            '<p lang="zh-CN">同一场景三题一起重采样。区间仅用于探索，不能推断真实模型表现。</p>')
+
+
 def page(stats, traces):
     before, after = stats["policies"]
     count = len(traces) // 2
@@ -88,6 +121,11 @@ def page(stats, traces):
     advice = ("A repeat can pass even when the earlier answer was wrong. "
               "Read the correction and final slip checks together." if stats["trajectory"]
               else "These questions are independent. Generated replies never enter later history.")
+    panel = ""
+    if "paired" in stats:
+        mode = "Matched fixed questions"
+        advice = "Both policies see the same unlabeled requests. Each scenario contributes three rows."
+        panel = paired_panel(stats["paired"])
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -108,6 +146,7 @@ thead{{background:#183c43;color:white}}tfoot{{background:#e5eee9;font-weight:bol
 {stats['changed_cells']} changed cells · {stats['regressions']} regressions</p></header>
 <main><h2>{escape(before)} → {escape(after)}</h2>
 <p>{mode} · Recent window · {stats['window']} messages per ticket</p>
+{panel}
 <p>Each row follows the original question order. A single state means both policies agree.
 The last row counts passes before and after. No model was run.</p>
 <p>{advice}</p>
@@ -162,6 +201,8 @@ def local_report(folder, config, code, message):
 
     split = read("audit.json")
     mode = "Sequential feedback" if config["trajectory"] else "Independent questions"
+    if "groups" in config:
+        mode = f"Paired scenarios · generation seed {config['seed']}"
     lines = [
         "# Bike repair · private run report", "", f"{mode} · window {config['window']} · exit {code}",
         "", message, "", "## Split audit", "",
@@ -180,6 +221,9 @@ def local_report(folder, config, code, message):
             "Never treat previously seen examples as a fresh holdout. Review proposal/repair.json.",
             "Rebuild both training data and evaluation suites before any new evaluation.",
         ]
+    if (folder / "paired-summary.json").exists():
+        lines += ["", "## Paired answer changes", "", *paired_notes(read("paired-summary.json")),
+                  "", "Full statistics and warnings are in paired.json."]
     if (folder / "gate.json").exists():
         gate = read("gate.json")
         lines += ["", "## Evidence", "",

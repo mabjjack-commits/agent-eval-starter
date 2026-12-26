@@ -1,4 +1,4 @@
-"""Run the three upstream CLIs against one frozen set of inputs."""
+"""Run the verified upstream CLIs against one frozen set of inputs."""
 
 import io
 import json
@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from adapter import TicketMemory, respond
-from locked_tools import LOCK, REPLAY, ROOT, SPLIT, TRACE, sha
+from locked_tools import LOCK, PAIRED_LOCK, REPLAY, ROOT, SPLIT, TRACE, sha
 from review import encode, jsonl, page, screen, summary, ReviewError, strict_export, local_report
 
 INPUTS = ("train.jsonl", "suite.json", "rules.json")
@@ -186,11 +186,23 @@ def run_stages(tools, folder, config):
         )
     except (ValueError, TypeError, KeyError) as exc:
         raise InputError("Replay failed. Check event order, evidence IDs and size limits.") from exc
+    paired = None
+    if "groups" in config:
+        from paired_demo import compare
+        try:
+            paired = compare(tools, folder, requests, runs, config["groups"], config["seed"])
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            raise InputError("Paired comparison failed. Verify request IDs, groups and scores.") from exc
     scores = runs[1][2]["summary"]
     size = len(requests["recent"])
     failures = [k for k in ("retrieval", "available", "answer") if scores[k]["pass"] != size]
     detail = (f"Answer passes {runs[0][2]['summary']['answer']['pass']} -> "
               f"{scores['answer']['pass']}/{size}. Regressions {diff['regressions']}.")
+    if paired:
+        detail += (f" {paired['pairs']} pairs in {paired['groups']} scenarios. "
+                   f"Answer delta {paired['delta'] * 100:+.2f} percentage points.")
+    if paired and not paired["observed_gate"]["passed"]:
+        failures.append("answer_rate_delta")
     write(folder / "gate.json", {
         "regressions": diff["regressions"], "requires_all_pass": ["retrieval", "available", "answer"],
         "failed_metrics": failures, "probes": size,
@@ -203,6 +215,8 @@ def run_stages(tools, folder, config):
     except ReviewError as exc:
         return 4, detail + " " + str(exc)
     stats = summary(split, runs, diff, counts, config["window"])
+    if paired:
+        stats["paired"] = paired
     stats["trajectory"] = config["trajectory"]
     stats["strict_check"] = strict
     stats["trace_format"] = "metrics-v1" if config["strict_share"] else "masked"
@@ -267,18 +281,34 @@ def stages(folder, code):
 
 def execute(tools, out, inputs, config):
     candidate, window = config["candidate"], config["window"]
-    if (set(config) != {"candidate", "window", "trajectory", "propose_repair", "strict_share"}
+    keys = {"candidate", "window", "trajectory", "propose_repair", "strict_share"}
+    paired = "groups" in config
+    if paired:
+        keys.update(("seed", "groups"))
+    if (set(config) != keys
             or type(config["trajectory"]) is not bool or type(config["propose_repair"]) is not bool
             or type(config["strict_share"]) is not bool
             or (config["trajectory"] and not config["strict_share"])
             or candidate not in CANDIDATES
             or type(window) is not int or not 0 <= window <= (320 if config["trajectory"] else 512)):
         raise InputError("Check candidate and window (0..320 in trajectory mode, 0..512 otherwise).")
+    if paired:
+        if (config["trajectory"] or not config["strict_share"]
+                or type(config["groups"]) is not int or config["groups"] not in (5, 10, 15, 20)
+                or type(config["seed"]) is not int or not 0 <= config["seed"] < 2**32):
+            raise InputError("Invalid paired configuration. Use a seed between 0 and 4294967295.")
+        tools.enable_paired()
     # Use a new directory so a blocked run can never reuse a previous packet.
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     folder = out / "private"
     folder.mkdir(mode=0o700)
     for name, source in zip(INPUTS, inputs):
+        if paired and name == "suite.json":
+            from paired_demo import generate
+            write(folder / name, generate(config["seed"], config["groups"]))
+            if source is not None and read(source) != (folder / name).read_bytes():
+                raise InputError("Stored suite differs from the seeded scenario generator.")
+            continue
         content = read(source)
         try:
             if content.decode("utf-8").startswith("\ufeff"):
@@ -300,6 +330,11 @@ def execute(tools, out, inputs, config):
         "source_sha256": {f: sha((ROOT / f).read_bytes()) for f in SOURCE},
         "files_sha256": files,
     }
+    if paired:
+        manifest["source_sha256"]["paired_demo.py"] = sha((ROOT / "paired_demo.py").read_bytes())
+        manifest["paired_lock_sha256"] = sha(PAIRED_LOCK.read_bytes())
+        manifest["stages"]["paired"] = (json.loads((folder / "paired-summary.json").read_bytes())
+                                        if (folder / "paired-summary.json").exists() else None)
     write(out / "manifest.json", manifest)
     if code == 0:
         (folder / "packet").rename(out / "review")

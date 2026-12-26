@@ -1,4 +1,4 @@
-"""Small, explicit installer for the three source-only CLI dependencies."""
+"""Small, explicit installer for the source-only CLI dependencies."""
 
 import gzip
 import hashlib
@@ -19,6 +19,12 @@ LOCK = ROOT / "tools.lock.json"
 REPLAY = "context-replay-lab"
 SPLIT = "evalsplit-guard"
 TRACE = "trace-safe-cli"
+PAIRED = "paired-eval-stats"
+PAIRED_CACHE = ROOT / ".paired-tools"
+PAIRED_LOCK = ROOT / "paired.lock.json"
+PAIRED_FILES = {PAIRED: {"LICENSE"} | {
+    f"paired_eval_stats/{name}.py" for name in ("__init__", "__main__", "cli", "data", "stats")
+}}
 FILES = {
     SPLIT: {"LICENSE", "evalsplit_guard.py"},
     TRACE: {"LICENSE", "tracesafe.py"},
@@ -51,12 +57,12 @@ def unique_keys(items):
     return obj
 
 
-def pins():
+def pins(path=LOCK, files=FILES):
     try:
-        data = json.loads(LOCK.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
-        if set(data) != set(FILES):
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        if set(data) != set(files):
             raise ValueError
-        for name, expected in FILES.items():
+        for name, expected in files.items():
             item = data[name]
             if set(item) != {"commit", "files"} or set(item["files"]) != expected:
                 raise ValueError
@@ -66,7 +72,7 @@ def pins():
                 raise ValueError
         return data
     except (OSError, TypeError, ValueError, KeyError, AttributeError) as exc:
-        raise DependencyError(f"Invalid {LOCK.name}. Restore a trusted copy.") from exc
+        raise DependencyError(f"Invalid {path.name}. Restore a trusted copy.") from exc
 
 
 def bounded(stream):
@@ -97,10 +103,15 @@ def download(name, pin, stage):
             path.write_bytes(content)
 
 
-def fetch():
-    lock = pins()
-    if CACHE.exists() or CACHE.is_symlink():
-        verify(lock)
+def fetch(paired=False):
+    install(pins(), CACHE)
+    if paired:
+        install(pins(PAIRED_LOCK, PAIRED_FILES), PAIRED_CACHE)
+
+
+def install(lock, cache):
+    if cache.exists() or cache.is_symlink():
+        verify(lock, cache=cache)
         print("Already installed. All locked files verified.")
         return
     try:
@@ -109,20 +120,20 @@ def fetch():
             for name, pin in lock.items():
                 print(f"Fetching {name} at {pin['commit']}", flush=True)
                 download(name, pin, stage)
-            stage.rename(CACHE)
+            stage.rename(cache)
     except (OSError, URLError, EOFError, KeyError, tarfile.TarError) as exc:
         raise DependencyError("Fetch failed. Check GitHub connectivity and retry fetch.") from exc
     print("Installed and verified. Run and replay are offline.")
 
 
-def verify(lock, stage=None):
+def verify(lock, stage=None, cache=CACHE):
     """Copy exactly the bytes verified, excluding untracked modules and .pyc files."""
     for name, pin in lock.items():
         for rel, expected in pin["files"].items():
-            source = CACHE / name / rel
+            source = cache / name / rel
             try:
                 if not source.is_file() or any(
-                    p.is_symlink() for p in (source, source.parent, CACHE / name, CACHE)
+                    p.is_symlink() for p in (source, source.parent, cache / name, cache)
                 ):
                     raise OSError
                 with source.open("rb") as stream:
@@ -131,8 +142,8 @@ def verify(lock, stage=None):
                     raise OSError
             except OSError as exc:
                 raise DependencyError(
-                    f"Missing or modified {name}/{rel}. Move any existing .tools aside "
-                    "and run python3 starter.py fetch."
+                    f"Missing or modified {name}/{rel}. Move any existing {cache.name} aside "
+                    "and run python3 starter.py fetch" + (" --paired." if name == PAIRED else ".")
                 ) from exc
             if stage:
                 dest = stage / name / rel
@@ -146,12 +157,20 @@ class Tools:
         self.lock = pins()
         verify(self.lock, stage)
 
+    def enable_paired(self):
+        extra = pins(PAIRED_LOCK, PAIRED_FILES)
+        verify(extra, self.root, PAIRED_CACHE)
+        self.lock.update(extra)
+
     def call(self, tool, *args, allowed=(0,)):
         base = self.root / tool
-        if tool == REPLAY:
+        if tool not in self.lock:
+            raise DependencyError("Tool has not been verified.")
+        if tool in (REPLAY, PAIRED):
+            entry = "context_replay_lab" if tool == REPLAY else "paired_eval_stats"
             # -I excludes the working directory. Import only the verified package.
             launch = ["-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); "
-                      "import context_replay_lab.__main__", base]
+                      f"import runpy; runpy.run_module('{entry}', run_name='__main__')", base]
         else:
             launch = [base / ("evalsplit_guard.py" if tool == SPLIT else "tracesafe.py")]
         result = subprocess.run(

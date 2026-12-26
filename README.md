@@ -30,6 +30,37 @@ Open `runs/demo/review/report.html` locally. The last row shows how many probes 
 
 The unassigned ticket needs no evidence and expects `NONE`. That explains the one retrieval pass with an empty retrieval list. History can fail even when retrieval repairs the answer.
 
+## Compare the same questions in groups
+
+One ticket can generate three related answers. Counting all three as independent would lose the shared context. This example compares two deterministic policies on **15 scenarios and 45 matched answers**. The optional [statistics lock](paired.lock.json) pins [paired-eval-stats](https://github.com/mabjjack-commits/paired-eval-stats/tree/7396a1c3b902f2bd10b0ee1bef55adf688f18cea) at version 0.2.0. The base lock is unchanged.
+
+```sh
+python3 starter.py fetch --paired
+python3 starter.py run --paired --out runs/paired
+python3 starter.py replay runs/paired
+python3 starter.py run --paired --seed 7 --groups 5 --out runs/five
+python3 starter.py run --paired --candidate stale --out runs/paired-bug
+```
+
+Only the first command needs the network. Copy both `.tools/` and `.paired-tools/` for an offline machine. Without the optional cache, paired runs exit 3 and the original exercises remain available. Run `python3 -m unittest discover -s tests -v` after the paired fetch for the full suite. Optional integration tests skip when that cache is absent.
+
+| Default seed 42, window 2 | Correct / 45 | Gained | Lost | Change in percentage points | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| recent | 35 | — | — | — | baseline |
+| latest | 45 | 10 | 0 | +22.22 | 0 |
+| stale | 39 | 8 | 4 | +8.89 | 1 |
+
+**Why does the last command fail?** The stale policy gains eight answers but loses four on revised times. Open `runs/paired-bug/private/report.md` and `private/evidence.html` there. For answer pass rates higher is better. The CLI applies `--direction higher --max-regression 0` to the observed change. This aggregate check passes for stale. Any per-probe regression still blocks the packet. Add `--window 512` to the stale run with a fresh output directory to see both checks fail. The baseline then answers all 45 correctly. A passing aggregate check does not establish statistical non-inferiority. The statistic describes the size of an observed difference. No p-value or interval decides the gate.
+
+### What is paired
+
+- The [generator](paired_demo.py) cycles through immediate facts, a delayed follow-up, a revised collection time, a competing ticket and missing information. Every scenario has its own ticket, three probes and a random stream derived from the seed and zero-based index. The stream varies lockers, times and distractions. Choose 5, 10, 15 or 20 groups and a seed from 0 to 4294967295. Increasing the group count preserves the earlier scenarios.
+- Both policies receive the same exported, unlabeled requests. Each filters the prefix to the current ticket. No generated reply enters a later request. This mode rejects `--trajectory` and custom `--suite` inputs. Training rows are still audited against all generated questions and groups before scoring.
+- Match each probe and request ID across policies. Encode answer pass as 1 and fail as 0. Missing, repeated, unknown or misgrouped results abort the comparison. The two `private/pairs-*.jsonl` files go to the verified CLI with strict matching. The signed change is **candidate minus recent**, or (gains − losses) / matched answers. Each scenario has the same weight because all contain three answers.
+- The CLI resamples whole scenarios with replacement, 2,000 draws of the original group count, bootstrap seed 1729. At defaults the exploratory 95% percentile interval is **+11.11 to +33.33 percentage points**. Fewer than 10 groups withhold the interval. Below 30 groups coverage may be poor. A collapsed interval cannot show unseen variation. Grouped runs omit the independent-pair McNemar test. Resampling assumes independent, representative groups. Repeated templates and fixed family counts limit that assumption. This exercise supports no claim about a model, population or generalization.
+
+Read `private/paired.json` for full warnings and `private/paired-summary.json` for family counts and the paired table. JSON uses fractions. The manifest records both locks, the generation settings and the score summary. Replay regenerates the suite and checks it against the saved copy. A passing run uses strict trace export. The review packet contains aggregate comparisons and ordered outcomes. It excludes raw prompts, ticket IDs, request hashes and the generation seed. Inspect it manually before sharing.
+
 ## Replay a conversation with feedback
 
 ```sh
@@ -67,7 +98,7 @@ python3 starter.py run --strict-share --out runs/metrics
 python3 starter.py replay runs/metrics
 ```
 
-Every passing run applies masking and exact-field checks, projects ordered scores with TraceSafe `--strict`, then invokes its separate `--check` and compares every event with the original score. With `--strict-share` or `--trajectory`, the **exact checked bytes** become `review/traces.jsonl`. Replay checks them again. Records are ordered by baseline then candidate, with one-based `step` restarting for each. The four events are history, retrieval, available and answer. The states `ok`, `error` and `skipped` map to pass, fail and unknown. A schema-valid change still fails the manifest comparison.
+Every passing run applies masking and exact-field checks, projects ordered scores with TraceSafe `--strict`, then invokes its separate `--check` and compares every event with the original score. With `--strict-share`, `--paired` or `--trajectory`, the **exact checked bytes** become `review/traces.jsonl`. Replay checks them again. Records are ordered by baseline then candidate, with one-based `step` restarting for each. The four events are history, retrieval, available and answer. The states `ok`, `error` and `skipped` map to pass, fail and unknown. A schema-valid change still fails the manifest comparison.
 
 For compatibility, the default seven-question run preserves the old masked trace layout. Its metrics-v1 file stays in `private/metrics.jsonl`. Only that projection goes through TraceSafe's canonical checker. The HTML and summary are generated separately from validated statuses and counts. Strict format checks cannot establish anonymity, correctness of annotations or safety to publish. Event order and counts may be identifying. Always review manually.
 
@@ -119,8 +150,8 @@ Manifest schema 2 includes the split digest, optional proposal outcome, score ga
 
 `replay` verifies the local file inventory, runs again in a temporary directory using the saved inputs and compares the full manifest, including source and file SHA-256 values, pinned commits, configuration and exact Python version. A matching replay returns the **original exit code**, including 1 or 4. Extra files, scan errors, empty directories, symlinks and special files invalidate the inventory. Check stable local directories only. This comparison does not detect concurrent writes reliably or compare permissions. Use the same runtime. Manifests detect drift and are unsigned. Replay only your own trusted runs.
 
-`fetch` contacts GitHub codeload for the three fixed commits. It checks each listed regular file against SHA-256 before installing source and original licenses. No archive scripts or installers are run. Every evaluation copies verified bytes into a fresh directory and invokes the upstream CLIs with isolated Python. The lock and local project code are trusted inputs. [Third-party notices](THIRD_PARTY.md) preserve all three MIT licenses.
+`fetch` contacts GitHub codeload for the three fixed commits. It checks each listed regular file against SHA-256 before installing source and original licenses. No archive scripts or installers are run. Every evaluation copies verified bytes into a fresh directory and invokes the upstream CLIs with isolated Python. The lock and local project code are trusted inputs. [Third-party notices](THIRD_PARTY.md) preserve the MIT licenses, including the optional statistics dependency.
 
-To review a lock update, compare the upstream sources and licenses at the exact commits, check the file allowlist in `locked_tools.py`, then independently hash the source files including the offline viewer assets. Use a fresh cache, run both exercises and the negative tests, and compare the original seven scores before adopting a new lock. Never regenerate hashes merely to silence a failed download.
+To review a lock update, compare the upstream sources and licenses at the exact commits, check the file allowlist in `locked_tools.py`, then independently hash the source files including the offline viewer assets. Use a fresh cache, run all exercises and the negative tests, and compare the original seven scores before adopting a new lock. Never regenerate hashes merely to silence a failed download.
 
-[CI](.github/workflows/ci.yml) targets a standard Ubuntu runner on public repositories. It fetches explicitly, runs the demo, verifies replay and runs the tests. It uploads no artifacts.
+[CI](.github/workflows/ci.yml) targets a standard Ubuntu runner on public repositories. It fetches explicitly, runs all three modes, verifies replay and runs the tests. It uploads no artifacts.

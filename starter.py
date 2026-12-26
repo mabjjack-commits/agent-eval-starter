@@ -14,15 +14,19 @@ from pipeline import CANDIDATES, InputError, execute, replay
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("fetch", help="download and verify pinned sources once")
+    install = commands.add_parser("fetch", help="download and verify pinned sources once")
+    install.add_argument("--paired", action="store_true", help="include grouped comparison tools")
     run = commands.add_parser("run", help="audit, score, compare and screen offline")
     run.add_argument("--out", type=Path, required=True, help="new output directory")
     run.add_argument("--train", type=Path, default=ROOT / "fixtures/train.jsonl")
     run.add_argument("--suite", type=Path, help="override the selected demo suite")
+    run.add_argument("--paired", action="store_true", help="compare identical synthetic questions in blocks")
+    run.add_argument("--groups", type=int, choices=(5, 10, 15, 20), help="paired blocks (default 15)")
+    run.add_argument("--seed", type=int, help="paired scenario seed (default 42)")
     run.add_argument("--trajectory", action="store_true",
                      help="feed each reply back into the next same-ticket request")
     run.add_argument("--strict-share", action="store_true",
-                     help="write canonical metrics-v1 traces (always enabled for --trajectory)")
+                     help="write canonical metrics-v1 traces (automatic for --trajectory and --paired)")
     run.add_argument("--propose-repair", action="store_true",
                      help="on leakage, write a separate split proposal and still stop")
     run.add_argument("--rules", type=Path, default=ROOT / "fixtures/redact.json")
@@ -34,19 +38,24 @@ def main():
     os.umask(0o077)
     try:
         if args.action == "fetch":
-            fetch()
+            fetch(args.paired)
             return 0
         with tempfile.TemporaryDirectory() as temp:
             tools = Tools(Path(temp))
             if args.action == "run":
                 fixture = "handoff.json" if args.trajectory else "repair.json"
                 suite = args.suite or ROOT / "fixtures" / fixture
-                code, msg = execute(
-                    tools, args.out.absolute(), (args.train, suite, args.rules),
-                    {"candidate": args.candidate, "window": args.window,
-                     "trajectory": args.trajectory, "propose_repair": args.propose_repair,
-                     "strict_share": args.trajectory or args.strict_share},
-                )
+                config = {"candidate": args.candidate, "window": args.window,
+                          "trajectory": args.trajectory, "propose_repair": args.propose_repair,
+                          "strict_share": args.trajectory or args.strict_share or args.paired}
+                if args.paired:
+                    if args.suite or args.trajectory:
+                        raise InputError("Paired runs require generated, fixed questions.")
+                    suite = None
+                    config.update(groups=args.groups or 15, seed=42 if args.seed is None else args.seed)
+                elif args.groups is not None or args.seed is not None:
+                    raise InputError("--groups and --seed require --paired.")
+                code, msg = execute(tools, args.out.absolute(), (args.train, suite, args.rules), config)
             else:
                 code, msg = replay(tools, args.directory.absolute())
         print(msg)

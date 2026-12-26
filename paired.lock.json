@@ -1,0 +1,13 @@
+{
+  "paired-eval-stats": {
+    "commit": "7396a1c3b902f2bd10b0ee1bef55adf688f18cea",
+    "files": {
+      "LICENSE": "af25cfe49d8855e89082532653be4ffb43ca12a31dd572ddda2dc0d31ab66c93",
+      "paired_eval_stats/__init__.py": "982001f351e8f3400a0064b723b4ee79f375b71876188efa19b42fbcc6a08870",
+      "paired_eval_stats/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+      "paired_eval_stats/cli.py": "01b4832617ec535815031f6dc20334c0d6e75ea23e34568b9206c283078c216c",
+      "paired_eval_stats/data.py": "aadd6c1b032484eb70528c5be07193d2e92a21d59a7452b8f8fae521d920bf1c",
+      "paired_eval_stats/stats.py": "39ac4a355f1e83fbe035b9b909fedaa628660b3e5ec8efe19a0ef781b2db1e77"
+    }
+  }
+}
