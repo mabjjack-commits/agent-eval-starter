@@ -101,10 +101,36 @@ The stale run intentionally exits **1**. Run commands separately if your shell s
 | 3 | `unverifiable` | null | The saved artifact no longer matches its inventory |
 
 - **0** requires at least one run and only verified passes. **1** means all runs were verified but one or more failed. A reproduced sharing failure keeps original exit 4 in its row. **2** takes priority for any unverifiable run or invalid request. A changed strict trace can also cause single-run exit 4, so the batch requires the exact successful replay confirmation as well as the original exit and gate decision.
-- `--json` prints one `review-runs/v1` object with `accepted`, `exit`, `counts`, `runs` and `error`. For automation require exit 0, `accepted` true and the expected row count. Check the expected modes and variants. The tool cannot know whether you omitted a required case. Unverified rows withhold mode, variant, exit and gate. `dependency` means a required lock or cache could not be verified. `inventory-mismatch` and `replay-mismatch` indicate evidence or reproduction problems. Check the original checkout, interpreter and trusted files before retrying.
+- `--json` prints one `review-runs/v1` object with `accepted`, `exit`, `counts`, `runs` and `error`. By default only supplied runs are reviewed. Use [a CI plan](#require-the-right-runs-in-ci) to catch omissions. Unverified rows withhold mode, variant, exit and gate. `dependency` means a required lock or cache could not be verified. `inventory-mismatch` and `replay-mismatch` indicate evidence or reproduction problems. Check the original checkout, interpreter and trusted files before retrying.
 - Mix regular, trajectory, paired, stateful and judge exercises as needed. Only required caches are checked per row. The reviewer never fetches. It reports only ordinals, fixed labels and counts. It writes to stdout. Keep the result outside run directories. A reproduced pass gives no permission to share the underlying data.
 - Supply **1–8** distinct, non-overlapping physical directories. Limit each argument to 4,096 characters and each absolute path to 128 components. Avoid `..`, symlinks (including parent components), hard-linked files and special entries. Use `--` before paths starting with a dash. On macOS, resolve system aliases such as `/tmp` to their physical paths. The reviewer reads the manifest first and bounds each run to 128 entries, two nested directory levels, 512 KiB for the manifest, 16 MiB per file and 32 MiB total. The replay subprocess has 90 seconds per run.
 - Each replay uses a private temporary copy under the system `/tmp` directory and checks the original inventory again afterward. No original report is edited. Use stable, trusted local synthetic runs only. Concurrent writes can evade detection. Unsigned manifests cannot prove who ran the exercise, that copies are independent, or that a real model performed well.
+
+### Require the right runs in CI
+
+Two ordinary runs can both pass and still leave strict sharing untested. With `--require FILE`, the reviewer checks exactly the approved runs **in order**, after verifying the evidence for each. The [workflow](.github/workflows/ci.yml) uses a [frozen five-exercise plan](ci/required-runs.json). For a smaller project, try this with just the default fetch.
+
+**Once on a trusted baseline**, review the two synthetic examples and export a draft. Check the exit code before keeping the file. Only distinct verified passes can produce a draft. Use `--emit-requirements` alone, without `--require` or `--json`. On failure stdout stays empty and diagnostics go to stderr.
+
+```sh
+python3 starter.py run --out runs/reference
+python3 starter.py run --strict-share --out runs/reference-strict
+(set -C; python3 review_runs.py --emit-requirements runs/reference runs/reference-strict > runs/required.json)
+```
+
+**In the build**, use a separately approved copy of the plan. Keep the reviewer and plan under trusted change control. Generating the plan from the same build would let a missing exercise approve itself.
+
+```sh
+python3 starter.py run --out runs/build
+python3 starter.py run --strict-share --out runs/build-strict
+python3 review_runs.py --json --require runs/required.json runs/build runs/build-strict
+```
+
+- **0** requires every gate to pass and every row to match. In JSON check `accepted` and the process exit, not just the pass count.
+- **1** means a verified failure or a coverage mismatch. Try swapping the last two directories. Both rows still say `verified-pass`, but each row’s `requirement` says `settings-mismatch`. The first difference per row is reported in order of mode, variant, settings and inputs. A match never excuses a failing gate.
+- **2** takes priority for unverifiable evidence or invalid requests. Omit the last directory to see `run-count-mismatch` before any replay. An unreadable or malformed plan gives `invalid-requirements`.
+
+The `required-runs/v1` file holds 1–8 distinct entries, with exact settings (including seed and groups when paired) and SHA-256 hashes of the named synthetic inputs. Even whitespace changes count. Use a regular UTF-8 JSON file up to 16 KiB outside all run directories. Duplicate or unknown keys, links and wildcards are rejected. A draft includes hashes that can identify known inputs. Keep custom plans private. Check results omit those hashes. The plan does not pin the interpreter or replace manifest verification. Each replay still requires the original runtime, code and locks.
 
 ## Choose an exercise
 
