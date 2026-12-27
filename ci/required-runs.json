@@ -1,0 +1,68 @@
+{
+  "runs": [
+    {
+      "inputs_sha256": {
+        "rules.json": "e50936d6ea6bcf9851f970edbd7b614ed606c35643b89b0f89adf6bd2c4c4504",
+        "suite.json": "ec4ad02e7903d9d61a67fd18f6881c8201446d0d846e468619f61627c5070289",
+        "train.jsonl": "f870f3f7ea1efb6f18f56944314894878d2531023712c2b894bba45e4e872a31"
+      },
+      "mode": "run",
+      "settings": {
+        "propose_repair": false,
+        "strict_share": false,
+        "window": 2
+      },
+      "variant": "latest"
+    },
+    {
+      "inputs_sha256": {
+        "rules.json": "e50936d6ea6bcf9851f970edbd7b614ed606c35643b89b0f89adf6bd2c4c4504",
+        "suite.json": "be8fa6982b59201faf922b7ce7902f46c8d209fc99d08b06346eae4474795ff4",
+        "train.jsonl": "f870f3f7ea1efb6f18f56944314894878d2531023712c2b894bba45e4e872a31"
+      },
+      "mode": "trajectory",
+      "settings": {
+        "propose_repair": false,
+        "strict_share": true,
+        "window": 2
+      },
+      "variant": "latest"
+    },
+    {
+      "inputs_sha256": {
+        "rules.json": "e50936d6ea6bcf9851f970edbd7b614ed606c35643b89b0f89adf6bd2c4c4504",
+        "suite.json": "99b63dd615db52027eaeff21ecc1dea3c939d07bf064585e934f586f06fface1",
+        "train.jsonl": "f870f3f7ea1efb6f18f56944314894878d2531023712c2b894bba45e4e872a31"
+      },
+      "mode": "paired",
+      "settings": {
+        "groups": 15,
+        "propose_repair": false,
+        "seed": 42,
+        "strict_share": true,
+        "window": 2
+      },
+      "variant": "latest"
+    },
+    {
+      "inputs_sha256": {
+        "contract.json": "d99a987a705ff2deb11a038e823f304e4e3fc3761cf6cd643bb2ce9a72dfd601",
+        "oracle.json": "f15c80932bd144852ab449fc3c1eef6bbfae757770c15f2ac4a61b2bafdf821a",
+        "scenario.json": "1ea45b45bc89a5e0c386853ddd4afbbf465dd29d1c259b7d9b9c02f82663b8b8"
+      },
+      "mode": "stateful",
+      "settings": {},
+      "variant": "careful"
+    },
+    {
+      "inputs_sha256": {
+        "oracle.json": "e099edaf37381b86d5f8e6115554679e471c5052b0a63fe761d93eff7b8523f2",
+        "tasks.json": "72a1c4c5057ae9a25ffbf6deb09a88c378f2c6d503429a0c8184799b5e4909fb"
+      },
+      "mode": "judges",
+      "settings": {},
+      "variant": "calibrated"
+    }
+  ],
+  "schema": "required-runs/v1"
+}

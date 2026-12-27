@@ -101,10 +101,36 @@ python3 review_runs.py --json runs/ok runs/regressed runs/edited
 | 3 | `unverifiable` | null | 保存的文件与清单不符，无法确认原结论 |
 
 - **退出 0** 要求至少有一份结果，且全部核验通过。**退出 1** 表示全部可复现，但至少一项检查失败。实际复现的脱敏失败在该行保留原退出码 4。存在任何无法核验的结果或请求无效时，优先**退出 2**。严格分享文件被改动也可能使单次复跑返回 4，因此批量验收还要求逐字节复跑成功的确切回执、原退出码和实际判定一致。
-- `--json` 输出一个 `review-runs/v1` 对象，包含 `accepted`、`exit`、`counts`、`runs` 和 `error`。自动化验收应同时要求退出 0、`accepted` 为真、行数符合预期，并核对模式和策略或案例。程序无法知道你是否漏传必测案例。无法核验的行不会沿用清单自报的模式、策略、退出码或判定。`dependency` 表示所需锁或缓存未通过检查，`inventory-mismatch` 和 `replay-mismatch` 表示材料或复现不一致。请先核对原始版本、解释器和可信文件。
+- `--json` 输出一个 `review-runs/v1` 对象，包含 `accepted`、`exit`、`counts`、`runs` 和 `error`。默认只验收传入的目录。要检查是否漏跑，请使用[必测清单](#在-ci-中核对必测项)。无法核验的行不会沿用清单自报的模式、策略、退出码或判定。`dependency` 表示所需锁或缓存未通过检查，`inventory-mismatch` 和 `replay-mismatch` 表示材料或复现不一致。请先核对原始版本、解释器和可信文件。
 - 普通、连续轨迹、配对、库存和评审模式可以混用。逐行检查所需依赖，不自动下载。只向标准输出写序号、固定标签与计数。若需保存，请写到运行目录之外。验收通过不代表可以公开原始数据。
 - 仅接受 **1 至 8 个**不同且互不嵌套的实际目录。单个目录参数最多 4096 个字符，绝对路径最多 128 个组成部分。路径请避开 `..` 与符号链接（包括父目录），材料不允许硬链接或特殊文件。以短横线开头的路径请放在 `--` 后面。macOS 上请使用 `/tmp` 等系统别名对应的实际路径。程序先读清单，每份限 128 个条目、两层子目录，清单最多 512 KiB，单文件最多 16 MiB，合计最多 32 MiB。每份复跑子进程限时 90 秒。
 - 验收在系统 `/tmp` 下的私有临时副本中复跑，随后再次核对原目录，不改写原报告。请仅使用稳定、可信的本地合成材料。并发改写可能逃过检查。清单没有签名，无法证明执行者身份、副本相互独立或真实模型能力。
+
+### 在 CI 中核对必测项
+
+两次普通运行可以全部通过，却漏掉严格分享测试。加上 `--require FILE`，验收程序会在核验每份证据后，按**指定顺序**逐项比对。[本项目的工作流](.github/workflows/ci.yml)使用[已固定的五项清单](ci/required-runs.json)。下面的两项示例只需拉取默认依赖。
+
+**在可信基线上执行一次**，检查两份合成示例并导出草稿。请先确认退出码为 0 再保留文件。只有各项均可复验、通过且互不重复时才会输出草稿。请单独使用 `--emit-requirements`，它与 `--require` 或 `--json` 互斥。失败时标准输出为空，诊断写入标准错误。
+
+```sh
+python3 starter.py run --out runs/reference
+python3 starter.py run --strict-share --out runs/reference-strict
+(set -C; python3 review_runs.py --emit-requirements runs/reference runs/reference-strict > runs/required.json)
+```
+
+**构建时**，使用已独立审核的清单。请对验收程序和清单的改动分别把关。如果从待验收的结果临时生成清单，漏跑的练习也会从要求中消失。
+
+```sh
+python3 starter.py run --out runs/build
+python3 starter.py run --strict-share --out runs/build-strict
+python3 review_runs.py --json --require runs/required.json runs/build runs/build-strict
+```
+
+- **退出 0** 要求所有检查通过且逐项匹配。自动化请同时检查进程退出码与 `accepted`，仅统计通过行数会漏掉配置错误。
+- **退出 1** 表示复现了失败，或必测项不匹配。试着交换最后两个目录，两行仍为 `verified-pass`，但各行的 `requirement` 都会显示 `settings-mismatch`。每行按模式、策略或案例、配置、输入的顺序报告首个差异。即使清单匹配，原检查失败仍会阻断。
+- **退出 2** 优先表示材料无法核验或请求无效。省略最后一个目录，程序会在复跑前报告 `run-count-mismatch`。清单无法读取或格式有误时返回 `invalid-requirements`。
+
+`required-runs/v1` 包含 1 至 8 个不重复的条目，保留确切配置（配对模式含种子与组数）和各项合成输入的 SHA-256。仅改空白也会影响匹配。请将不超过 16 KiB 的 UTF-8 JSON 普通文件放在所有运行目录之外。重复键、未知键、链接和通配符均会被拒绝。草稿中的哈希可能识别已知输入，请妥善保管自定义清单。验收结果不打印这些哈希。必测清单本身不固定解释器，每份报告仍须按原运行清单核验解释器、源码和依赖锁。
 
 ## 按问题选择练习
 

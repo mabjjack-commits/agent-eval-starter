@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import stat
 import subprocess
@@ -23,48 +24,74 @@ POLICIES = ("latest", "stale")
 STOCK_CASES = ("careful", "resend", "impatient", "reissue", "blind", "silent",
                "bad-args", "bad-output", "forged")
 PANELS = ("calibrated", "shared", "split", "missing", "constant", "single", "all")
-HELP = """usage: python3 review_runs.py [--json] [--] DIR [DIR ...]
+PLAN_SCHEMA = "required-runs/v1"
+MAX_PLAN = 16 * 1024
+MODES = {"run": POLICIES, "trajectory": POLICIES, "paired": POLICIES,
+         "stateful": STOCK_CASES, "judges": PANELS}
+INPUTS = {"stateful": ("scenario.json", "contract.json", "oracle.json"),
+          "judges": ("tasks.json", "oracle.json")}
+DEFAULT_INPUTS = ("train.jsonl", "suite.json", "rules.json")
+HELP = """usage: python3 review_runs.py [--json] [--require FILE] [--] DIR [DIR ...]
+       python3 review_runs.py --emit-requirements [--] DIR [DIR ...]
+--require checks an ordered, independently reviewed required-runs/v1 file.
+--emit-requirements prints a draft with input hashes from distinct verified passes.
 Review 1 to 8 distinct, stable synthetic run directories in argument order.
 Use physical paths without symlinks or '..'. No fetch, edits or uploads.
-Exit 0 = all verified-pass, 1 = verified-fail, 2 = unverifiable or invalid request."""
+Exit 0 = accepted, 1 = verified failure or mismatch, 2 = unverifiable or invalid request."""
 
 
 class InvalidRequest(Exception):
-    pass
+    """Use only fixed diagnostic codes, never exception text or path arguments."""
 
 
 class Unverified(Exception):
     """Only fixed reason codes from this module may reach the report."""
 
 
+def local_path(arg):
+    if not arg.strip() or arg.startswith("//") or len(arg) > 4096:
+        raise InvalidRequest
+    path = Path(arg).absolute()
+    if ".." in path.parts or len(path.parts) > 128:
+        raise InvalidRequest
+    return path
+
+
 def arguments(argv):
     paths = []
     flags = True
-    machine = False
-    for arg in argv:
+    machine = emit = False
+    plan = None
+    args = iter(argv)
+    for arg in args:
         if flags and arg == "--":
             flags = False
         elif flags and arg.startswith("-"):
-            if arg != "--json" or machine:
+            if arg == "--json" and not machine:
+                machine = True
+            elif arg == "--emit-requirements" and not emit:
+                emit = True
+            elif (arg == "--require" or arg.startswith("--require=")) and plan is None:
+                value = next(args, "") if arg == "--require" else arg.partition("=")[2]
+                if value.startswith("-"):
+                    raise InvalidRequest
+                plan = local_path(value)
+            else:
                 raise InvalidRequest
-            machine = True
         else:
-            if len(paths) >= MAX_RUNS or not arg.strip() or arg.startswith("//") or len(arg) > 4096:
+            if len(paths) >= MAX_RUNS:
                 raise InvalidRequest
-            path = Path(arg).absolute()
-            if ".." in path.parts or len(path.parts) > 128:
-                raise InvalidRequest
-            paths.append(path)
-    if not paths:
+            paths.append(local_path(arg))
+    if not paths or (emit and (machine or plan is not None)):
         raise InvalidRequest
-    return machine, paths
+    return machine, emit, plan, paths
 
 
-def identity(path):
+def identity(path, excluded=()):
     """Do not follow a link anywhere in the supplied path."""
     for component in (*reversed(path.parents), path):
         info = component.lstat()
-        if not stat.S_ISDIR(info.st_mode):
+        if not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) in excluded:
             raise Unverified("unsafe-path")
     return info.st_dev, info.st_ino
 
@@ -247,7 +274,72 @@ def variant(doc, mode):
     return name
 
 
-def inspect_run(path, key, index):
+def valid_requirement(item):
+    if not isinstance(item, dict) or set(item) != {"mode", "variant", "settings", "inputs_sha256"}:
+        return False
+    mode, opts, hashes = item["mode"], item["settings"], item["inputs_sha256"]
+    if not isinstance(mode, str) or item["variant"] not in MODES.get(mode, ()):
+        return False
+    if (not isinstance(opts, dict) or not isinstance(hashes, dict)
+            or set(hashes) != set(INPUTS.get(mode, DEFAULT_INPUTS))
+            or not all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes.values())):
+        return False
+    if mode in ("stateful", "judges"):
+        return not opts
+    keys = {"strict_share", "window", "propose_repair"}
+    if mode == "paired":
+        keys.update(("groups", "seed"))
+        if (type(opts.get("groups")) is not int or opts["groups"] not in (5, 10, 15, 20)
+                or type(opts.get("seed")) is not int or not 0 <= opts["seed"] < 2**32):
+            return False
+    return (set(opts) == keys and type(opts["strict_share"]) is bool
+            and (mode == "run" or opts["strict_share"])
+            and type(opts["propose_repair"]) is bool
+            and type(opts["window"]) is int and 0 <= opts["window"] <= (320 if mode == "trajectory" else 512))
+
+
+def distinct(items):
+    return all(item not in items[:i] for i, item in enumerate(items))
+
+
+def load_plan(path, requests):
+    try:
+        identity(path.parent, excluded={key for _, key in requests if key is not None})
+        raw = regular(path, MAX_PLAN)
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    except (Unverified, OSError, ValueError, RecursionError, OverflowError):
+        raise InvalidRequest("invalid-requirements") from None
+    if (not isinstance(doc, dict) or set(doc) != {"schema", "runs"} or doc["schema"] != PLAN_SCHEMA
+            or not isinstance(doc["runs"], list) or not 1 <= len(doc["runs"]) <= MAX_RUNS
+            or not all(map(valid_requirement, doc["runs"])) or not distinct(doc["runs"])):
+        raise InvalidRequest("invalid-requirements")
+    if len(doc["runs"]) != len(requests):
+        raise InvalidRequest("run-count-mismatch")
+    return doc["runs"]
+
+
+def requirement(doc, mode, label):
+    # Only after replay. Never include paths, user-defined fields or unverified hashes.
+    settings = {k: v for k, v in doc.get("config", {}).items() if k not in ("candidate", "trajectory")}
+    hashes = {name: doc["files_sha256"]["private/" + name] for name in INPUTS.get(mode, DEFAULT_INPUTS)}
+    item = dict(mode=mode, variant=label, settings=settings, inputs_sha256=hashes)
+    if not valid_requirement(item):
+        raise Unverified("unsupported-requirement")
+    return item
+
+
+def match(actual, expected):
+    if actual is None:
+        return "unverifiable"
+    for key, reason in (("mode", "mode-mismatch"), ("variant", "variant-mismatch"),
+                        ("settings", "settings-mismatch"), ("inputs_sha256", "inputs-mismatch")):
+        if actual[key] != expected[key]:
+            return reason
+    return "matched"
+
+
+def inspect_run(path, key, index, details=None):
+    """Keep optional coverage evidence separate from the public result row."""
     row = dict(index=index, status="unverifiable", mode=None, variant=None,
                original_exit=None, gate=None, reason=None)
     if key is None:
@@ -264,6 +356,8 @@ def inspect_run(path, key, index):
             label = variant(doc, mode)
             if doc["exit"] != code or expected != code:
                 raise Unverified("gate-mismatch")
+        if details is not None:
+            details[index] = requirement(doc, mode, label)
     except Unverified as exc:
         row["reason"] = exc.args[0]
     except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
@@ -280,20 +374,25 @@ def summarize(rows):
     if not rows or counts["verified-pass"] + counts["verified-fail"] != len(rows):
         code = 2
     else:
-        code = int(counts["verified-fail"] > 0)
+        code = int(counts["verified-fail"] > 0 or any(
+            r.get("requirement", "matched") != "matched" for r in rows))
     return dict(schema="review-runs/v1", exit=code, accepted=code == 0,
                 counts=counts, runs=rows, error=None if rows else "invalid-request")
 
 
 def render(report):
     if report["error"]:
-        return "BLOCKED  invalid-request\n" + HELP
+        return "BLOCKED  " + report["error"] + "\n" + HELP
     lines = ["#  mode        variant      status          original exit  gate or reason"]
+    if "requirement" in report["runs"][0]:
+        lines[0] += "  requirement"
     for row in report["runs"]:
         original = row["original_exit"]
         lines.append(f"{row['index']}  {row['mode'] or '-':11} {row['variant'] or '-':12} "
                      f"{row['status']:15} "
                      f"{original if original is not None else '-'}              {row['gate'] or row['reason']}")
+        if "requirement" in row:
+            lines[-1] += "  " + row["requirement"]
     decision = "ACCEPTED" if report["accepted"] else "BLOCKED"
     lines.append(decision + "  " + "  ".join(f"{k}={v}" for k, v in report["counts"].items()))
     return "\n".join(lines)
@@ -304,14 +403,33 @@ def main(argv):
         print(HELP)
         return 0
     try:
-        machine, paths = arguments(argv)
+        machine, emit, plan, paths = arguments(argv)
         requests = preflight(paths)
-    except (InvalidRequest, OSError, ValueError):
-        machine = "--json" in argv[:argv.index("--") if "--" in argv else len(argv)]
+        expected = load_plan(plan, requests) if plan else None
+    except (InvalidRequest, OSError, ValueError) as exc:
+        options = argv[:argv.index("--") if "--" in argv else len(argv)]
+        machine, emit = "--json" in options, "--emit-requirements" in options
         report = summarize([])
+        if isinstance(exc, InvalidRequest) and exc.args:
+            report["error"] = exc.args[0]
     else:
-        report = summarize([inspect_run(path, key, i) for i, (path, key) in enumerate(requests, 1)])
-    print(json.dumps(report, sort_keys=True) if machine else render(report))
+        details = {} if emit or expected else None
+        rows = [inspect_run(path, key, i, details) for i, (path, key) in enumerate(requests, 1)]
+        if expected:
+            for row, wanted in zip(rows, expected):
+                row["requirement"] = match(details.get(row["index"]), wanted)
+        report = summarize(rows)
+        if emit and report["accepted"]:
+            items = [details[row["index"]] for row in rows]
+            if not distinct(items):
+                print("BLOCKED  duplicate-requirement", file=sys.stderr)
+                return 2
+            print(json.dumps(dict(schema=PLAN_SCHEMA, runs=items), sort_keys=True, indent=2))
+            return 0
+    if emit:
+        print(render(report), file=sys.stderr)
+    else:
+        print(json.dumps(report, sort_keys=True) if machine else render(report))
     return report["exit"]
 
 

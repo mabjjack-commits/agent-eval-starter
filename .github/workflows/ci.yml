@@ -61,7 +61,7 @@ jobs:
           test "$status" -eq 1
       - name: Require verified outcomes across explicit runs
         run: |
-          python3 review_runs.py runs/ci runs/feedback runs/paired runs/stock runs/judges
+          python3 review_runs.py --require ci/required-runs.json runs/ci runs/feedback runs/paired runs/stock runs/judges
           status=0
           python3 review_runs.py --json runs/ci runs/double || status=$?
           test "$status" -eq 1

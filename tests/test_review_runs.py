@@ -275,3 +275,146 @@ class Acceptance(Helpers, unittest.TestCase):
         rows = self.invoke(*paths, app=app)["runs"]
         self.assertEqual([r["reason"] for r in rows], ["dependency"] * 4 + [None])
         self.assertEqual(rows[-1]["status"], "verified-pass")
+
+
+PLAN = ROOT / "ci/required-runs.json"
+
+
+class RequirementsInput(Helpers, unittest.TestCase):
+    def test_invalid_or_ambiguous_request_stops_before_replay(self):
+        for args in [("--require",), ("--require=", "missing"), ("--req", PLAN, "missing"),
+                     ("--require", PLAN, "--require=x", "missing"),
+                     ("--require=x", "missing", "--require", PLAN),
+                     ("--require", "../plan", "missing"), ("--require", PLAN, "--json", "missing")]:
+            with self.subTest(args=args):
+                self.assertEqual(self.invoke(*args)["error"], "invalid-request")
+        self.assertEqual(self.invoke("--require", PLAN, "missing")["error"], "run-count-mismatch")
+
+    def test_strict_plan_format_and_file_bounds(self):
+        path = self.root / PRIVATE
+        good = json.loads(PLAN.read_bytes())
+        item = good["runs"][2]
+        single = dict(schema=batch.PLAN_SCHEMA, runs=[item])
+        bad_docs = [None, {}, dict(single, extra=PRIVATE), dict(single, schema="v2"),
+                    dict(single, runs=[]), dict(single, runs=[item, item]), dict(single, runs=[item] * 9)]
+        for change in [dict(mode=[]), dict(variant=PRIVATE), dict(inputs_sha256={}),
+                       dict(inputs_sha256=dict(item["inputs_sha256"], **{"train.jsonl": "A"*64})),
+                       dict(path=PRIVATE), dict(settings=None)]:
+            bad_docs.append(dict(single, runs=[dict(item, **change)]))
+        for change in [dict(seed=True), dict(groups=15.0), dict(seed=2**32), dict(groups=6),
+                       dict(strict_share=False), dict(propose_repair=0), dict(window=513),
+                       dict(window=1.0), dict(unknown=True)]:
+            bad_docs.append(dict(single, runs=[dict(item, settings=dict(item["settings"], **change))]))
+        raw = json.dumps(single)
+        for data in [json.dumps(doc).encode() for doc in bad_docs] + [
+                raw.encode("utf-16"), raw.encode("utf-8-sig"), raw.encode() + b" " * batch.MAX_PLAN,
+                raw.replace('"window": 2', '"window": 1, "window": 2').encode(),
+                raw.replace('"seed": 42', '"seed": NaN').encode()]:
+            with self.subTest(data=data[:50]):
+                path.write_bytes(data)
+                result = self.invoke("--require", path, "missing")
+                self.assertEqual(result["error"], "invalid-requirements")
+                self.assertEqual(result["runs"], [])
+        path.write_text(raw)
+        alias = self.root / "link"
+        alias.symlink_to(path)
+        fifo = self.root / "fifo"
+        os.mkfifo(fifo)
+        for invalid in (alias, fifo, self.root / "absent"):
+            self.assertEqual(self.invoke("--require", invalid, "missing")["error"], "invalid-requirements")
+        self.assertEqual(self.invoke("--require", path, self.root)["error"], "invalid-requirements")
+        os.link(path, self.root / "hard")
+        self.assertEqual(self.invoke("--require", path, "missing")["error"], "invalid-requirements")
+
+
+@unittest.skipUnless(CACHE.is_dir(), "Install with starter.py fetch")
+class RequiredRuns(Helpers, unittest.TestCase):
+    def draft(self, *args, code=0):
+        result = subprocess.run(
+            [sys.executable, "-B", ROOT / "review_runs.py", "--emit-requirements", *args],
+            cwd=self.root, env={}, capture_output=True, timeout=90, encoding="utf-8")
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        for secret in (PRIVATE, "wheel-17", "JADE-8", str(self.root)):
+            self.assertNotIn(secret, result.stdout + result.stderr)
+        if code:
+            self.assertEqual(result.stdout, "")
+            self.assertIn("BLOCKED", result.stderr)
+        else:
+            self.assertEqual(result.stderr, "")
+            return result.stdout
+
+    def test_require_distinct_inputs_and_settings_even_when_all_pass(self):
+        normal = self.create("normal", "run")
+        strict = self.create("strict", "run", "--strict-share")
+        copy = self.root / "copy"
+        shutil.copytree(normal, copy)
+        plan = self.root / "plan"
+        plan.write_text(self.draft(normal, strict))
+        before = inventory(self.root)
+        legacy = self.invoke(normal, copy, code=0)
+        self.assertNotIn("requirement", legacy["runs"][0])
+        good = self.invoke(f"--require={plan}", "--", normal, strict, code=0)
+        self.assertEqual([r["requirement"] for r in good["runs"]], ["matched"] * 2)
+        bad = self.invoke("--require", plan, normal, copy, code=1)
+        self.assertEqual(bad["counts"]["verified-pass"], 2)
+        self.assertEqual([r["requirement"] for r in bad["runs"]], ["matched", "settings-mismatch"])
+        self.assertEqual(self.invoke("--require", plan, normal)["error"], "run-count-mismatch")
+        self.assertEqual(self.invoke("--require", plan, normal, strict, copy)["error"], "run-count-mismatch")
+        self.draft(normal, copy, code=2)
+        self.assertEqual(inventory(self.root), before)
+
+    def test_bind_custom_synthetic_inputs_and_withhold_hashes_in_results(self):
+        train = self.root / "custom.jsonl"
+        train.write_bytes((ROOT / "fixtures/train.jsonl").read_bytes().replace(b"sample-1", PRIVATE.encode()))
+        custom = self.create("custom", "run", "--train", train)
+        standard = self.create("stock", "run")
+        plan = self.root / "plan"
+        plan.write_text(self.draft(custom))
+        self.assertIn(digest(train), plan.read_text())
+        self.invoke("--require", plan, custom, code=0)
+        app = self.root / "without-cache"
+        app.mkdir()
+        for source in [*ROOT.glob("*.py"), ROOT / "tools.lock.json"]:
+            shutil.copyfile(source, app / source.name)
+        missing = self.invoke("--require", plan, custom, app=app)["runs"][0]
+        self.assertEqual((missing["requirement"], missing["reason"]), ("unverifiable", "dependency"))
+        self.assertFalse((app / CACHE.name).exists())
+        result = self.invoke("--require", plan, standard, code=1)
+        self.assertEqual(result["runs"][0]["requirement"], "inputs-mismatch")
+        text = self.invoke("--require", plan, standard, machine=False, code=1)
+        self.assertIn("inputs-mismatch", text)
+        self.assertNotIn(digest(train), text + json.dumps(result))
+
+    def test_verified_regression_never_waived_and_unverifiable_takes_priority(self):
+        stale = self.create("fail", "run", "--candidate", "stale", code=1)
+        good = self.create("good", "run")
+        self.draft(stale, code=1)
+        plan = self.root / "plan"
+        doc = json.loads(self.draft(good))
+        doc["runs"][0]["variant"] = "stale"
+        plan.write_text(json.dumps(doc))
+        row = self.invoke("--require", plan, stale, code=1)["runs"][0]
+        self.assertEqual((row["status"], row["requirement"]), ("verified-fail", "matched"))
+        self.assertEqual(self.invoke("--require", plan, good, code=1)["runs"][0]["requirement"],
+                         "variant-mismatch")
+        doc["runs"].append(json.loads(PLAN.read_bytes())["runs"][1])
+        plan.write_text(json.dumps(doc))
+        (good / "private/report.md").write_text(PRIVATE)
+        rows = self.invoke("--require", plan, stale, good)["runs"]
+        self.assertEqual([r["requirement"] for r in rows], ["matched", "unverifiable"])
+        self.assertIsNone(rows[1]["mode"])
+        self.draft(good, code=2)
+        for extra in [("--json",), ("--emit-requirements",), ("--require", plan)]:
+            self.draft(*extra, stale, code=2)
+
+    @unittest.skipUnless(all(p.is_dir() for p in (PAIRED_CACHE, STATE_CACHE, JUDGE_CACHE)),
+                         "Install all optional caches")
+    def test_frozen_ci_coverage_and_seed_change(self):
+        paths = [self.create(str(i), *args) for i, args in enumerate([
+            ["run"], ["run", "--trajectory"], ["run", "--paired"], ["stateful"], ["judges"]])]
+        self.assertEqual(self.draft(*paths), PLAN.read_text())
+        self.invoke("--require", PLAN, *paths, code=0)
+        other = self.create("other", "run", "--paired", "--seed=7")
+        rows = self.invoke("--require", PLAN, paths[1], paths[0], other, *paths[3:], code=1)["runs"]
+        self.assertEqual([r["requirement"] for r in rows],
+                         ["mode-mismatch", "mode-mismatch", "settings-mismatch", "matched", "matched"])
