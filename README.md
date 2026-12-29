@@ -285,6 +285,8 @@ The driver calls `trajectory next` once per prefix, checks for completion, calls
 
 ## Propose a split change without scoring it
 
+**Already using grouped cross-validation?** [Audit all three folds](examples/fold_review.md) to see why separating tickets can still leak a repeated question, and why a passing split check can leave contradictory labels.
+
 ```sh
 python3 starter.py run --trajectory --train fixtures/leaky.jsonl --propose-repair --out runs/plan
 ```
