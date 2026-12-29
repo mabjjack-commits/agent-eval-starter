@@ -285,6 +285,8 @@ python3 starter.py run --trajectory --candidate stale --out runs/stale-loop
 
 ## 只提议调整划分，不拿修复结果评分
 
+**已经在按组做交叉验证？** [逐折检查六张工单](examples/fold_review.md#中文)，看看为什么工单分开了仍会撞题，跨集检查通过后仍有标签需要复核。
+
 ```sh
 python3 starter.py run --trajectory --train fixtures/leaky.jsonl --propose-repair --out runs/plan
 ```
